@@ -90,7 +90,10 @@ Quality, mostly for the phones (CAMSS + software ISP):
 
 Larger features, deferred on purpose:
 
-8. Zero-copy capture (DMABUF) instead of MMAP buffers and CPU copies.
+8. Zero-copy capture (DMABUF) instead of MMAP buffers and CPU copies, with an
+   optional mem-to-mem scaler for cropping and scaling. Done for `YU12` capture
+   to planar YUV outputs with a `Scaler` library.
+   RGBA and JPEG outputs and other capture formats still use the CPU.
 9. FFmpeg for H.264 UVC cameras. Opt-in (it only builds for ARM64); ask the
    maintainer before adding it. libyuv / libjpeg-turbo handle MJPEG.
 10. RAW stream output (`RAW_SENSOR`) for raw sensors.

@@ -5,6 +5,7 @@
 
 #include <linux/videodev2.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -212,11 +213,13 @@ class SessionTest : public ::testing::Test {
     void SetUp() override { Open(false); }
 
     // `flash`: give the camera a flash, acquired for the session.
-    void Open(bool prefer_rgb, std::shared_ptr<Flash> flash = nullptr) {
+    void Open(bool prefer_rgb, std::shared_ptr<Flash> flash = nullptr,
+              std::shared_ptr<Scaler> scaler = nullptr) {
         CameraCandidate candidate;
         candidate.key = "/sys/devices/test";
         candidate.info = FakeVideoDevice::UvcInfo("video0", candidate.key);
-        candidate.formats = {FakeVideoDevice::Format(V4L2_PIX_FMT_YUYV, kWidth, kHeight)};
+        candidate.formats = {FakeVideoDevice::Format(
+                scaler != nullptr ? V4L2_PIX_FMT_YUV420 : V4L2_PIX_FMT_YUYV, kWidth, kHeight)};
         candidate.prefer_rgb = prefer_rgb;
         description_ = CameraDescription::Create(candidate, flash ? flash->max_level() : 0);
         ASSERT_NE(description_, nullptr);
@@ -225,6 +228,12 @@ class SessionTest : public ::testing::Test {
         std::vector<uint8_t> frame;
         for (int i = 0; i < kWidth * kHeight / 2; ++i)
             frame.insert(frame.end(), {100, 50, 100, 200});
+        if (scaler != nullptr) {
+            const size_t luma = kWidth * kHeight;
+            frame.assign(luma * 3 / 2, 100);
+            std::fill(frame.begin() + luma, frame.begin() + luma * 5 / 4, 50);
+            std::fill(frame.begin() + luma * 5 / 4, frame.end(), 200);
+        }
         stream_->frames = {frame};
 
         callback_ = ::ndk::SharedRefBase::make<FakeCallback>();
@@ -240,7 +249,7 @@ class SessionTest : public ::testing::Test {
         };
         if (flash != nullptr) flash->Acquire();
         session_ = CameraDeviceSession::Create("test", description_, callback_, open, buffers_,
-                                               &status, flash);
+                                               &status, flash, scaler);
         ASSERT_EQ(status, Status::OK);
         ASSERT_NE(session_, nullptr);
         MQDescriptor<int8_t, SynchronizedReadWrite> queue;
@@ -410,6 +419,64 @@ TEST_F(SessionTest, CaptureYuv) {
     ASSERT_TRUE(session_->close().isOk());
     EXPECT_EQ(buffers_->freed(), 2);
     session_ = nullptr;
+}
+
+class FakeScaler : public Scaler {
+  public:
+    bool Scale(const DmabufImage& source, const ScalerCrop& crop,
+               const DmabufImage& destination) override {
+        std::lock_guard<std::mutex> lock(lock_);
+        source_ = source;
+        crop_ = crop;
+        if (destination.width < 640) return false;
+        scaled_.push_back(destination.fd);
+        return true;
+    }
+    void Release() override {}
+
+    std::mutex lock_;
+    DmabufImage source_;
+    ScalerCrop crop_;
+    std::vector<int> scaled_;
+};
+
+TEST_F(SessionTest, Scaler) {
+    EXPECT_TRUE(session_->close().isOk());
+    auto scaler = std::make_shared<FakeScaler>();
+    Open(false, nullptr, scaler);
+    std::vector<HalStream> hal;
+    ASSERT_TRUE(session_->configureStreams(
+                                Config({MakeStream(0, kWidth, kHeight, PixelFormat::YCBCR_420_888),
+                                        MakeStream(1, 320, 240, PixelFormat::YCBCR_420_888)}),
+                                &hal)
+                        .isOk());
+    ASSERT_TRUE(Submit(Request(1, BufferList(Buffer(0, 1), Buffer(1, 2)))).isOk());
+    ASSERT_TRUE(callback_->WaitForResults(1));
+    const auto results = callback_->results();
+    for (const auto& buffer : results[0].outputBuffers) {
+        EXPECT_EQ(buffer.status, BufferStatus::OK);
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(scaler->lock_);
+        EXPECT_EQ(scaler->scaled_, std::vector<int>{1});
+        EXPECT_GE(scaler->source_.fd, 0);
+        EXPECT_EQ(scaler->source_.y_stride, static_cast<uint32_t>(kWidth));
+        EXPECT_EQ(scaler->crop_.width, static_cast<uint32_t>(kWidth));
+    }
+    EXPECT_EQ(buffers_->locked(), 1);
+    const auto contents = buffers_->Contents(2);
+    ASSERT_EQ(contents.size(), 320u * 240 * 3 / 2);
+    EXPECT_NEAR(contents[0], 100, 1);
+    EXPECT_NEAR(contents[320 * 240], 50, 1);
+    EXPECT_NEAR(contents[320 * 240 * 5 / 4], 200, 1);
+
+    ASSERT_TRUE(Submit(RequestWith(2, BufferList(Buffer(0, 1, false)), [](Metadata* settings) {
+                    settings->SetI32(ANDROID_SENSOR_TEST_PATTERN_MODE,
+                                     ANDROID_SENSOR_TEST_PATTERN_MODE_BLACK);
+                })).isOk());
+    ASSERT_TRUE(callback_->WaitForResults(2));
+    EXPECT_EQ(buffers_->locked(), 2);
 }
 
 TEST_F(SessionTest, CaptureJpeg) {

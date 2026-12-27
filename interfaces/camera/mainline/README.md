@@ -70,6 +70,7 @@ Soong config variables (namespace `camera_hal_mainline`):
 |--------------------------------|------|---------|
 | `run_as_root`                  | bool | Run the service as root, so that no device node permissions are needed (development only) |
 | `include_all_permission_xmls`  | bool | Ship the feature XMLs of every kind of camera the HAL can provide: `android.hardware.camera` (back), `.front` and `.external` |
+| `scaler`                       | string | Library implementing `include/camera_hal_mainline/Scaler.h`: crops, scales and copies planar YUV frames in hardware. Unset, or for a frame it refuses: the CPU |
 
 The feature XMLs claim what the device has, not what the HAL can do. Without
 `include_all_permission_xmls`, the product installs the ones matching its
@@ -255,11 +256,11 @@ A session streams from the capture node in the mode picked for its stream
 configuration and processes one request per captured frame, in order, on its
 own thread:
 
-* Every frame is converted to I420 once (packed / planar / semi-planar YUV,
-  RGB and grey with libyuv, MJPEG with libyuv's libjpeg based decoder), then
-  center cropped to the zoom region and each output's aspect ratio and scaled
-  into the output buffers. Frames the driver flags as corrupt or that fail to
-  decode are skipped.
+* Every frame the [`scaler`](#building) does not take is converted to I420
+  once (packed / planar / semi-planar YUV, RGB and grey with libyuv, MJPEG with
+  libyuv's libjpeg based decoder), then center cropped to the zoom region and
+  each output's aspect ratio and scaled into the output buffers. Frames the
+  driver flags as corrupt or that fail to decode are skipped.
 * `PRIVATE` streams get `YUV_420_888` buffers, or `RGBA_8888` ones with
   `prefer_rgb` unless they feed a video encoder.
 * JPEG outputs are encoded with libjpeg(-turbo) from the same frame, in full

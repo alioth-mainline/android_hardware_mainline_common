@@ -82,6 +82,7 @@ class V4l2VideoDevice : public VideoDevice {
     bool IsStreaming() const override { return streaming_; }
     Result<CapturedFrame> DequeueFrame(std::chrono::milliseconds timeout) override;
     Result<void> QueueFrame(uint32_t index) override;
+    Result<unique_fd> ExportBuffer(uint32_t index, uint32_t plane) override;
 
     ~V4l2VideoDevice() override { StopStreaming(); }
 
@@ -474,6 +475,21 @@ Result<CapturedFrame> V4l2VideoDevice::DequeueFrame(std::chrono::milliseconds ti
                 {static_cast<const uint8_t*>(mapped[plane].address) + offset, used - offset});
     }
     return frame;
+}
+
+Result<unique_fd> V4l2VideoDevice::ExportBuffer(uint32_t index, uint32_t plane) {
+    if (index >= buffers_.size() || plane >= buffers_[index].size()) {
+        return Error(EINVAL) << info_.name << ": no buffer " << index << " plane " << plane;
+    }
+    v4l2_exportbuffer request = {};
+    request.type = BufferType();
+    request.index = index;
+    request.plane = plane;
+    request.flags = O_RDWR | O_CLOEXEC;
+    if (Xioctl(fd_.get(), VIDIOC_EXPBUF, &request) != 0) {
+        return ErrnoError() << info_.name << ": VIDIOC_EXPBUF " << index;
+    }
+    return unique_fd(request.fd);
 }
 
 Result<void> V4l2VideoDevice::QueueFrame(uint32_t index) {

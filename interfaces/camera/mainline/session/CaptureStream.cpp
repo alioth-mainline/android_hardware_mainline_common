@@ -7,6 +7,7 @@
 
 #include "session/CaptureStream.h"
 
+#include <linux/videodev2.h>
 #include <time.h>
 
 #include <algorithm>
@@ -78,7 +79,7 @@ Result<void> CaptureStream::Prepare(const RequestSettings& settings) {
     const Fraction target = ChooseFrameInterval(mode_.intervals, settings.fps_range[1]);
 
     if (!device_->IsStreaming() || !SameInterval(target, interval_)) {
-        device_->StopStreaming();
+        Stop();
         if (!format_.has_value()) {
             frame_size_ = mode_.size;
             if (pipeline_ != nullptr) {
@@ -124,10 +125,11 @@ Result<void> CaptureStream::Prepare(const RequestSettings& settings) {
     return {};
 }
 
-Result<int64_t> CaptureStream::Capture(I420Image* image, int64_t not_before_ns) {
+Result<int64_t> CaptureStream::Capture(I420Image* image, int64_t not_before_ns, bool keep) {
     if (!format_.has_value() || !device_->IsStreaming()) {
         return Error(EINVAL) << device_->Info().name << ": not streaming";
     }
+    ReleaseKept();
     const auto timeout = std::max(
             kMinFrameTimeout, std::chrono::milliseconds(3 * interval_.ToNanoseconds() / 1'000'000));
 
@@ -146,8 +148,10 @@ Result<int64_t> CaptureStream::Capture(I420Image* image, int64_t not_before_ns) 
             continue;
         }
 
-        const bool converted = raw_ ? isp_.Process(*format_, *frame, isp_3a_.params(), image)
-                                    : ConvertToI420(*format_, *frame, image);
+        const bool kept = keep && Keep(*frame);
+        const bool converted = kept   ? true
+                               : raw_ ? isp_.Process(*format_, *frame, isp_3a_.params(), image)
+                                      : ConvertToI420(*format_, *frame, image);
         if (raw_ && converted) isp_3a_.Update(isp_.stats());
         int64_t timestamp = Now(CLOCK_BOOTTIME);
         if (frame->timestamp_ns > 0) {
@@ -155,6 +159,10 @@ Result<int64_t> CaptureStream::Capture(I420Image* image, int64_t not_before_ns) 
             timestamp = frame->timestamp_ns + (timestamp - Now(CLOCK_MONOTONIC));
         }
 
+        if (kept) {
+            focus_.Update();
+            return timestamp;
+        }
         if (auto queued = device_->QueueFrame(frame->index); !queued.ok()) {
             if (queued.error().code().value() == ENODEV) return queued.error();
             LOG(WARNING) << queued.error().message();
@@ -167,7 +175,58 @@ Result<int64_t> CaptureStream::Capture(I420Image* image, int64_t not_before_ns) 
     return Error(EIO) << device_->Info().name << ": no usable frame";
 }
 
+bool CaptureStream::Keep(const CapturedFrame& frame) {
+    if (raw_ || format_->fourcc != V4L2_PIX_FMT_YUV420 || format_->planes.size() != 1 ||
+        frame.planes.size() != 1 || frame.error) {
+        return false;
+    }
+    DmabufImage image;
+    image.width = format_->width;
+    image.height = format_->height;
+    image.y_stride = format_->planes[0].bytes_per_line;
+    if (image.y_stride == 0) image.y_stride = image.width;
+    image.c_stride = (image.y_stride + 1) / 2;
+    const uint32_t chroma_size = image.c_stride * ((image.height + 1) / 2);
+    image.cb_offset = image.y_stride * image.height;
+    image.cr_offset = image.cb_offset + chroma_size;
+    if (frame.planes[0].bytes_used < image.cr_offset + chroma_size) return false;
+
+    if (exported_.size() <= frame.index) exported_.resize(frame.index + 1);
+    auto& fd = exported_[frame.index];
+    if (fd.get() < 0) {
+        auto exported = device_->ExportBuffer(frame.index, 0);
+        if (!exported.ok()) {
+            LOG(DEBUG) << exported.error().message();
+            return false;
+        }
+        fd = std::move(*exported);
+    }
+    image.fd = fd.get();
+    kept_ = image;
+    kept_frame_ = frame;
+    kept_converted_ = false;
+    return true;
+}
+
+bool CaptureStream::ConvertKept(I420Image* image) {
+    if (kept_.has_value() && !kept_converted_) {
+        kept_converted_ = ConvertToI420(*format_, kept_frame_, image);
+        return kept_converted_;
+    }
+    return true;
+}
+
+void CaptureStream::ReleaseKept() {
+    if (!kept_.has_value()) return;
+    kept_.reset();
+    if (auto queued = device_->QueueFrame(kept_frame_.index); !queued.ok()) {
+        LOG(WARNING) << queued.error().message();
+    }
+}
+
 void CaptureStream::Stop() {
+    kept_.reset();
+    exported_.clear();
     device_->StopStreaming();
 }
 

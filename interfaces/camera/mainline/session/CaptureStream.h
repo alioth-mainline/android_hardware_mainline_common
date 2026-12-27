@@ -7,9 +7,12 @@
 
 #include <memory>
 #include <optional>
+#include <vector>
 
 #include <android-base/result.h>
+#include <android-base/unique_fd.h>
 
+#include "camera_hal_mainline/Scaler.h"
 #include "convert/Image.h"
 #include "device/StreamPlanner.h"
 #include "isp/Isp3A.h"
@@ -48,7 +51,17 @@ class CaptureStream {
     // that fail to decode are skipped, and so are frames that started before
     // `not_before_ns` (CLOCK_MONOTONIC, e.g. before the flash came on).
     // ENODEV means the device is gone.
-    ::android::base::Result<int64_t> Capture(I420Image* image, int64_t not_before_ns = 0);
+    // With `keep`, a frame a Scaler can read stays in its capture buffer
+    // instead: see kept().
+    ::android::base::Result<int64_t> Capture(I420Image* image, int64_t not_before_ns = 0,
+                                             bool keep = false);
+
+    // The frame Capture() kept, until ReleaseKept(); nullptr when it was
+    // converted.
+    const DmabufImage* kept() const { return kept_.has_value() ? &*kept_ : nullptr; }
+    // Converts the kept frame into `image`, once. True when there is none.
+    bool ConvertKept(I420Image* image);
+    void ReleaseKept();
 
     void Stop();
 
@@ -59,6 +72,8 @@ class CaptureStream {
     Size size() const { return frame_size_; }
 
   private:
+    bool Keep(const CapturedFrame& frame);
+
     std::unique_ptr<VideoDevice> device_;
     std::unique_ptr<PipelineController> pipeline_;
     ControlDevice* const sensor_;
@@ -73,6 +88,10 @@ class CaptureStream {
     CaptureMode mode_;
     std::optional<CaptureFormat> format_;
     Fraction interval_;
+    std::optional<DmabufImage> kept_;
+    CapturedFrame kept_frame_;
+    bool kept_converted_ = false;
+    std::vector<::android::base::unique_fd> exported_;
 };
 
 }  // namespace aidl::android::hardware::camera::mainline
