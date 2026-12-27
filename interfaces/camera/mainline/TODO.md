@@ -20,6 +20,8 @@ Everything `INITIAL_IMPLEMENTATION.md` asks for is implemented.
 | Camera hwdb (`70-cameras.hwdb`, installed by the device tree) | not verified: tests pushed only the APEX. It covers few devices, mostly x86 laptops, so it is low priority |
 | Autofocus on sensors that focus by themselves (`V4L2_CID_AUTO_FOCUS_*`) | `i9100_mainline`, rear sensor: continuous and triggered |
 | Scaled sizes from media pipeline scaling stages | `i9100_mainline`, front sensor: 640x480 out of 1600x1200 |
+| Exposure compensation from V4L2 controls | `i9100_mainline`, rear sensor |
+| White balance presets, effects, ISO priority from V4L2 controls | `i9100_mainline` |
 | Discovery format cache (one lookup per video node and code per scan) | not built yet |
 
 Everything up to the software ISP was tested on `virtio_arm64only` with a
@@ -76,8 +78,8 @@ Quality, mostly for the phones (CAMSS + software ISP):
 4. Autofocus for lens sub-devices (VCM) through ancillary links:
    `V4L2_CID_FOCUS_ABSOLUTE` and a contrast AF algorithm on ISP statistics.
    Only sensors that focus by themselves (`V4L2_CID_AUTO_FOCUS_*`) do now.
-5. Exposure compensation (`AE_COMPENSATION_RANGE` is 0 now), through the
-   ISP's AE target or V4L2 exposure controls.
+5. Exposure compensation on cameras without `V4L2_CID_AUTO_EXPOSURE_BIAS`
+   (software ISP: its AE target).
 6. Flash: real flash current through the LED flash class strobe
    (`flash_brightness`, `flash_timeout`, `flash_strobe`) timed to the
    capture frame; auto flash decided from the ISP's exposure and gain rather

@@ -236,7 +236,7 @@ Everything is derived from what the capture node offers:
   plus a variable one from 15 fps up.
 * Digital zoom up to 4x, center crop only.
 * Fixed focus unless the sensor can focus on demand (see
-  [Autofocus](#autofocus)); no manual sensor or post processing controls.
+  [Autofocus](#autofocus)); no manual sensor or post processing capability.
 * With a flash (see [Flash and torch](#flash-and-torch)): `FLASH_INFO_AVAILABLE`,
   the AE modes `ON_AUTO_FLASH` and `ON_ALWAYS_FLASH`, and torch strength
   levels when the LEDs have more than one.
@@ -270,6 +270,12 @@ own thread:
   fixed range also turns off the device's `exposure_auto_priority`, so that
   auto exposure keeps the frame rate. Changing the frame interval restarts
   streaming.
+* Exposure compensation is offered with `V4L2_CID_AUTO_EXPOSURE_BIAS`, when
+  its menu has even steps of at most 1/2 EV that reach 2 EV both ways. White
+  balance presets are offered with `V4L2_CID_AUTO_N_PRESET_WHITE_BALANCE`, and
+  effects with `V4L2_CID_COLORFX`. With `V4L2_CID_ISO_SENSITIVITY` and its
+  auto switch, AE sensitivity priority mode uses the next ISO the device has
+  and reports it.
 * AE and AWB locks use `V4L2_CID_3A_LOCK`, or freeze the automatic exposure /
   white balance by switching to manual mode with the current value. Power
   line frequency (antibanding) is set to automatic where the device offers it.

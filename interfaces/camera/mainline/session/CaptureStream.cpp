@@ -115,6 +115,10 @@ Result<void> CaptureStream::Prepare(const RequestSettings& settings) {
     controls_.SetConstantFrameRate(settings.fps_range[0] == settings.fps_range[1]);
     controls_.SetAeLock(settings.ae_lock);
     controls_.SetAwbLock(settings.awb_lock);
+    controls_.SetExposureCompensation(settings.exposure_compensation);
+    controls_.SetAwbMode(settings.awb_mode);
+    controls_.SetEffectMode(settings.effect_mode);
+    controls_.SetSensitivity(settings.sensitivity);
     isp_3a_.SetLocks(settings.ae_lock, settings.awb_lock);
     focus_.Apply(settings.af_mode, settings.af_trigger);
     return {};

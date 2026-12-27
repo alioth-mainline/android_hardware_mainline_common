@@ -112,6 +112,7 @@ cc_test {
         "tests/CameraDescriptionTest.cpp",
         "tests/CameraHwdbTest.cpp",
         "tests/CameraIdAllocatorTest.cpp",
+        "tests/DeviceControlsTest.cpp",
         "tests/DiscoveryTest.cpp",
         "tests/FakeGraphicBuffers.cpp",
         "tests/FakeMedia.cpp",
