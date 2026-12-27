@@ -296,8 +296,13 @@ std::vector<CameraCandidate> ProbeMediaDevice(const Properties& properties, Medi
         return Properties::LoadDeviceProperties(MediaSelectors(sensor_entity))
                 .capture_entity.value_or("");
     };
-    for (auto& camera : DiscoverMediaCameras(media, open, properties.software_isp,
-                                             properties.mbus_jpeg, capture_entity)) {
+    const auto capture_format = [](const std::string& sensor_entity) -> uint32_t {
+        return Properties::LoadDeviceProperties(MediaSelectors(sensor_entity))
+                .capture_format.value_or(0);
+    };
+    for (auto& camera :
+         DiscoverMediaCameras(media, open, properties.software_isp, properties.mbus_jpeg,
+                              capture_entity, capture_format)) {
         if (camera.pipeline == nullptr) continue;
         const MediaPipeline& pipeline = *camera.pipeline;
         const std::string what = media->Path() + ": sensor \"" + pipeline.sensor_entity + "\"";
