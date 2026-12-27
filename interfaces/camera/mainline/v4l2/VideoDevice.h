@@ -38,6 +38,17 @@ struct FrameSize {
     uint64_t Area() const { return static_cast<uint64_t>(width) * height; }
 };
 
+// Frame sizes offered where hardware takes a range of them: drivers reporting a
+// continuous / stepwise range, and scaling stages.
+inline constexpr struct {
+    uint32_t width;
+    uint32_t height;
+} kStandardFrameSizes[] = {
+        {160, 120},   {176, 144},   {320, 240},   {352, 288},   {640, 360},
+        {640, 480},   {800, 600},   {1024, 768},  {1280, 720},  {1280, 960},
+        {1600, 1200}, {1920, 1080}, {2560, 1440}, {3840, 2160},
+};
+
 struct FormatDescription {
     uint32_t fourcc = 0;
     std::string description;

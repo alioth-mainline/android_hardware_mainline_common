@@ -34,17 +34,6 @@ using ::android::base::Error;
 using ::android::base::Result;
 using ::android::base::unique_fd;
 
-// Frame sizes offered for drivers that report a continuous / stepwise range
-// instead of a list of discrete sizes.
-constexpr struct {
-    uint32_t width;
-    uint32_t height;
-} kStandardSizes[] = {
-        {160, 120},   {176, 144},   {320, 240},   {352, 288},   {640, 360},
-        {640, 480},   {800, 600},   {1024, 768},  {1280, 720},  {1280, 960},
-        {1600, 1200}, {1920, 1080}, {2560, 1440}, {3840, 2160},
-};
-
 // Frame rates offered for a continuous / stepwise frame interval range.
 constexpr uint32_t kStandardFrameRates[] = {60, 30, 15};
 
@@ -158,7 +147,7 @@ std::vector<FrameSize> V4l2VideoDevice::EnumerateSizes(uint32_t fourcc) {
         // Stepwise or continuous: the only entry, offer the standard sizes
         // that fit plus the maximum.
         const auto& sw = frmsize.stepwise;
-        for (const auto& standard : kStandardSizes) {
+        for (const auto& standard : kStandardFrameSizes) {
             if (InStepRange(standard.width, sw.min_width, sw.max_width, sw.step_width) &&
                 InStepRange(standard.height, sw.min_height, sw.max_height, sw.step_height)) {
                 sizes.push_back({standard.width, standard.height, {}});

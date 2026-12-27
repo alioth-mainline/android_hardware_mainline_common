@@ -36,6 +36,8 @@ struct MediaPipeline {
         // The stage converts the format (e.g. debayers): its source pad gets
         // the output code instead of the sink's code.
         bool converter = false;
+        // The stage scales: compose on its sink pad, crop on its source pad.
+        bool scaler = false;
     };
 
     // A capture pixel format the pipeline can deliver, and how.
@@ -45,6 +47,9 @@ struct MediaPipeline {
         uint32_t sensor_code = 0;
         // Code to set on the source pads of converting stages, 0 if none.
         uint32_t output_code = 0;
+        // Sizes a scaling stage makes of the sensor's `full_size` frames.
+        std::vector<FrameSize> scaled_sizes = {};
+        FrameSize full_size = {};
     };
 
     std::string media_path;

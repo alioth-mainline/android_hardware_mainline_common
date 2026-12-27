@@ -115,6 +115,10 @@ of them.
 A video node that scales and converts without being a converting stage
 (Exynos FIMC) captures in the sensor's `capture_format` instead of the bus
 code's own packed format, when it offers it.
+A stage with a compose rectangle on its sink pad and a crop rectangle on its
+source pad scales (e.g. a sensor's ISP sub-device): standard sizes of the
+sensor's aspect ratio below its largest are offered too. When the driver refuses
+a size, the CPU scales the full frame.
 Sensors with raw Bayer data only (e.g. behind Qualcomm CAMSS), and no
 converting stage, are captured raw from a path without one, in a format the
 [software ISP](#software-isp) reads (8, 10 or 12 bit, MIPI packed or not).

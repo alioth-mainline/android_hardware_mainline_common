@@ -209,6 +209,17 @@ std::vector<FormatDescription> EvaluateFormats(MediaPipeline* pipeline, SubDevic
         }
     }
 
+    if (candidates.empty()) return {};
+    bool scales = false;
+    for (auto& hop : pipeline->hops) {
+        if (raw || hop.sink_subdev.empty()) continue;
+        auto stage = open.subdev(hop.sink_subdev);
+        if (!stage.ok()) continue;
+        hop.scaler = (*stage)->HasSelection(hop.sink_pad, V4L2_SEL_TGT_COMPOSE) &&
+                     (*stage)->HasSelection(hop.source_pad, V4L2_SEL_TGT_CROP);
+        scales |= hop.scaler;
+    }
+
     std::vector<FormatDescription> formats;
     for (const auto& [sensor_code, output_code, final_code] : candidates) {
         // What the video node makes of the code, cross-checked with what the
@@ -240,7 +251,29 @@ std::vector<FormatDescription> EvaluateFormats(MediaPipeline* pipeline, SubDevic
                 if (size.intervals.empty()) size.intervals.push_back(kDefaultInterval);
             }
             if (description.sizes.empty()) continue;
-            pipeline->formats.push_back({format.fourcc, sensor_code, output_code});
+            MediaPipeline::Format entry{format.fourcc, sensor_code, output_code};
+            if (scales && !IsCompressedPixelFormat(format.fourcc)) {
+                entry.full_size = *std::max_element(
+                        description.sizes.begin(), description.sizes.end(),
+                        [](const auto& a, const auto& b) { return a.Area() < b.Area(); });
+                for (const auto& standard : kStandardFrameSizes) {
+                    const FrameSize& full = entry.full_size;
+                    if (standard.width >= full.width ||
+                        uint64_t{standard.width} * full.height !=
+                                uint64_t{standard.height} * full.width ||
+                        std::any_of(description.sizes.begin(), description.sizes.end(),
+                                    [&standard](const auto& size) {
+                                        return size.width == standard.width &&
+                                               size.height == standard.height;
+                                    })) {
+                        continue;
+                    }
+                    entry.scaled_sizes.push_back({standard.width, standard.height, full.intervals});
+                }
+                description.sizes.insert(description.sizes.end(), entry.scaled_sizes.begin(),
+                                         entry.scaled_sizes.end());
+            }
+            pipeline->formats.push_back(std::move(entry));
             formats.push_back(std::move(description));
         }
     }

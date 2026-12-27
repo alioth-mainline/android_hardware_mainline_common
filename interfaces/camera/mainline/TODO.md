@@ -18,6 +18,7 @@ Everything `INITIAL_IMPLEMENTATION.md` asks for is implemented.
 | `capture_format=YU12` (`i9100_mainline`, FIMC converts the sensors' YUV422) | preview, still capture, video |
 | Flash and torch | `i9100_mainline`, rear camera |
 | Camera hwdb (`70-cameras.hwdb`, installed by the device tree) | not verified: tests pushed only the APEX. It covers few devices, mostly x86 laptops, so it is low priority |
+| Scaled sizes from media pipeline scaling stages | `i9100_mainline`, front sensor: 640x480 out of 1600x1200 |
 | Discovery format cache (one lookup per video node and code per scan) | not built yet |
 
 Everything up to the software ISP was tested on `virtio_arm64only` with a
@@ -80,7 +81,9 @@ Quality, mostly for the phones (CAMSS + software ISP):
    (`flash_brightness`, `flash_timeout`, `flash_strobe`) timed to the
    capture frame; auto flash decided from the ISP's exposure and gain rather
    than preview brightness.
-7. Media pipelines: use scaling stages instead of passing sizes through.
+7. Media pipelines: list only the scaled sizes the driver accepts. Now every
+   smaller standard size of the sensor's aspect ratio is listed, and one the
+   driver refuses is scaled from the full frame on the CPU.
 
 Larger features, deferred on purpose:
 
