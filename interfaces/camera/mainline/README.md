@@ -110,7 +110,11 @@ ignored so the wrong color filter order is not exposed; remaining non-Bayer
 codes are kept, so paths that use another format (for example JPEG still
 capture) stay visible. The path with the most formats wins, then the shortest,
 then the one with the most links enabled already; a path to the sensor's
-`capture_entity` comes before all of them.
+`capture_entity`, then one that delivers its `capture_format`, comes before all
+of them.
+A video node that scales and converts without being a converting stage
+(Exynos FIMC) captures in the sensor's `capture_format` instead of the bus
+code's own packed format, when it offers it.
 Sensors with raw Bayer data only (e.g. behind Qualcomm CAMSS), and no
 converting stage, are captured raw from a path without one, in a format the
 [software ISP](#software-isp) reads (8, 10 or 12 bit, MIPI packed or not).
@@ -389,6 +393,7 @@ adb logcat -s MainlineCamera_Discovery
 | `advertise_rgb` | bool | Overrides the global `advertise_rgb`. |
 | `black_level` | int | Black level of a raw Bayer sensor in its bit depth (e.g. `64` of 1023 at 10 bit), for the software ISP. |
 | `capture_entity` | string | Video node of a sensor behind a media controller, by its entity name (e.g. `fimc.0.capture`), when several can be reached. |
+| `capture_format` | string | Four character code of a pixel format (e.g. `YU12`) the sensor's video node converts YUV / RGB data to, saving the conversion on the CPU. |
 | `flash_led` | string | The camera's flash LEDs: comma separated LED class device names (`white:flash,yellow:flash`), or `none`. Setting it on any camera turns off the automatic assignment. |
 
 Example: `setprop vendor.camera.device.usb:046d:082d.internal true`

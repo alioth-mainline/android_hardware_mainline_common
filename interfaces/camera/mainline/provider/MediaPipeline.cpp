@@ -156,7 +156,7 @@ class VideoFormatCache {
 // without a converting stage.
 std::vector<FormatDescription> EvaluateFormats(MediaPipeline* pipeline, SubDevice* sensor,
                                                const DeviceOpeners& open, VideoFormatCache* cache,
-                                               bool raw, bool mbus_jpeg) {
+                                               bool raw, bool mbus_jpeg, uint32_t preferred) {
     // (sensor code, output code at the converters, code at the video node)
     std::vector<std::tuple<uint32_t, uint32_t, uint32_t>> candidates;
     // Use the sensor's active media-bus format first: some sensors enumerate
@@ -213,9 +213,15 @@ std::vector<FormatDescription> EvaluateFormats(MediaPipeline* pipeline, SubDevic
     for (const auto& [sensor_code, output_code, final_code] : candidates) {
         // What the video node makes of the code, cross-checked with what the
         // code can mean when the driver does not filter by media bus code.
-        const std::vector<uint32_t> known = PixelFormatsForMbusCode(final_code);
+        std::vector<uint32_t> known = PixelFormatsForMbusCode(final_code);
         const auto* node_formats = cache->Formats(pipeline->video_node, final_code);
         if (node_formats == nullptr) return {};
+        if (!raw && IsProcessedPixelFormat(preferred) &&
+            (known.empty() || !IsCompressedPixelFormat(known.front())) &&
+            std::any_of(node_formats->begin(), node_formats->end(),
+                        [preferred](const auto& format) { return format.fourcc == preferred; })) {
+            known = {preferred};
+        }
         for (const auto& format : *node_formats) {
             if (raw ? !IsIspPixelFormat(format.fourcc) : !IsProcessedPixelFormat(format.fourcc)) {
                 continue;
@@ -311,7 +317,8 @@ std::vector<uint32_t> PixelFormatsForMbusCode(uint32_t code) {
 
 std::vector<MediaCamera> DiscoverMediaCameras(
         MediaDevice* media, const DeviceOpeners& open, bool software_isp, bool mbus_jpeg,
-        const std::function<std::string(const std::string&)>& capture_entity) {
+        const std::function<std::string(const std::string&)>& capture_entity,
+        const std::function<uint32_t(const std::string&)>& capture_format) {
     const MediaTopology& topology = media->Topology();
     std::vector<MediaCamera> cameras;
     VideoFormatCache cache(open);
@@ -346,6 +353,7 @@ std::vector<MediaCamera> DiscoverMediaCameras(
         }
 
         const std::string wanted = capture_entity ? capture_entity(sensor.name) : "";
+        const uint32_t preferred = capture_format ? capture_format(sensor.name) : 0;
 
         // The best path delivering processed (or, with `raw`, raw) formats.
         auto pick = [&](bool raw) {
@@ -359,17 +367,19 @@ std::vector<MediaCamera> DiscoverMediaCameras(
                 pipeline->sensor_entity = sensor.name;
                 pipeline->sensor_subdev = sensor.devnode;
                 auto formats = EvaluateFormats(pipeline.get(), sensor_device->get(), open, &cache,
-                                               raw, mbus_jpeg);
+                                               raw, mbus_jpeg, preferred);
                 LOG(VERBOSE) << what << ": path to " << pipeline->video_node << " with "
                              << pipeline->hops.size() << " link(s): " << formats.size()
                              << " usable " << (raw ? "raw " : "") << "format(s)";
                 if (formats.empty()) continue;
                 ++usable;
 
-                // The wanted video node, then most formats, then the shortest
-                // path, then the one closest to being set up already.
-                const auto score = [&wanted](const MediaPipeline& p, size_t count) {
-                    return std::make_tuple(p.hops.back().sink_entity == wanted, count,
+                // The wanted video node, then the wanted format, then most
+                // formats, then the shortest path, then the one closest to
+                // being set up already.
+                const auto score = [&wanted, preferred](const MediaPipeline& p, size_t count) {
+                    return std::make_tuple(p.hops.back().sink_entity == wanted,
+                                           p.FindFormat(preferred) != nullptr, count,
                                            -static_cast<int64_t>(p.hops.size()), EnabledLinks(p));
                 };
                 if (best == nullptr ||
@@ -399,6 +409,10 @@ std::vector<MediaCamera> DiscoverMediaCameras(
         } else {
             if (!wanted.empty() && best->hops.back().sink_entity != wanted) {
                 LOG(WARNING) << what << ": no usable path to \"" << wanted << "\"";
+            }
+            if (preferred != 0 && best->FindFormat(preferred) == nullptr) {
+                LOG(WARNING) << what << ": " << best->video_node << " does not capture "
+                             << FourccToString(preferred);
             }
             LOG(INFO) << what << ": captured from " << best->video_node << " through "
                       << best->hops.size() - 1 << " stage(s)";

@@ -77,11 +77,13 @@ struct MediaCamera {
 // get a pipeline delivering raw formats the software ISP reads, when no path
 // processes their data. Without `mbus_jpeg`, JPEG_1X8 is not offered.
 // `capture_entity` names the video node entity to prefer for a sensor entity,
-// empty for none.
+// empty for none. `capture_format` names a pixel format the video node
+// converts a sensor's YUV / RGB data to, 0 for none.
 std::vector<MediaCamera> DiscoverMediaCameras(
         MediaDevice* media, const DeviceOpeners& open, bool software_isp = false,
         bool mbus_jpeg = true,
-        const std::function<std::string(const std::string&)>& capture_entity = nullptr);
+        const std::function<std::string(const std::string&)>& capture_entity = nullptr,
+        const std::function<uint32_t(const std::string&)>& capture_format = nullptr);
 
 // The pixel formats a media bus code can be captured as, ordered by
 // preference; empty when unknown.

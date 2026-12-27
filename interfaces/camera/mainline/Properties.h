@@ -85,6 +85,9 @@ struct Properties {
         // Of a sensor behind a media controller: name of the video node's
         // entity ("fimc.0.capture") to capture from, when it can be reached.
         std::optional<std::string> capture_entity;
+        // Of a sensor behind a media controller: four character code of a
+        // pixel format ("YU12") its video node converts to.
+        std::optional<uint32_t> capture_format;
     };
 
     static Properties Load();

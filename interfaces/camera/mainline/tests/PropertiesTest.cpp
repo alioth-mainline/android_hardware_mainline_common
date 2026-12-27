@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <linux/videodev2.h>
+
 #include <map>
 
 #include <gtest/gtest.h>
@@ -65,6 +67,11 @@ TEST_F(DevicePropertiesTest, CaptureEntity) {
     values_["vendor.camera.device.a.capture_entity"] = "fimc.0.capture";
     EXPECT_EQ(Load({"a"}).capture_entity, "fimc.0.capture");
     EXPECT_FALSE(Load({"b"}).capture_entity.has_value());
+
+    values_["vendor.camera.device.a.capture_format"] = "YU12";
+    EXPECT_EQ(Load({"a"}).capture_format, uint32_t{V4L2_PIX_FMT_YUV420});
+    values_["vendor.camera.device.b.capture_format"] = "YUV420";
+    EXPECT_FALSE(Load({"b"}).capture_format.has_value());
 }
 
 TEST_F(DevicePropertiesTest, EmptySelectorIgnored) {

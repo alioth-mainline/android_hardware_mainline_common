@@ -7,6 +7,8 @@
 
 #include "Properties.h"
 
+#include <linux/videodev2.h>
+
 #include <algorithm>
 #include <sstream>
 
@@ -68,6 +70,11 @@ std::optional<std::vector<std::string>> ParseLedNames(const std::string& value) 
 
 std::optional<std::string> ParseString(const std::string& value) {
     return value;
+}
+
+std::optional<uint32_t> ParseFourcc(const std::string& value) {
+    if (value.size() != 4) return std::nullopt;
+    return v4l2_fourcc(value[0], value[1], value[2], value[3]);
 }
 
 // Sets `field` from the property `key` of the selector at `prefix` with
@@ -140,6 +147,7 @@ Properties::DeviceProperties Properties::LoadDeviceProperties(
         Merge(&merged.flash_led, prefix, "flash_led", get, ParseLedNames);
         Merge(&merged.black_level, prefix, "black_level", get, ParseBlackLevel);
         Merge(&merged.capture_entity, prefix, "capture_entity", get, ParseString);
+        Merge(&merged.capture_format, prefix, "capture_format", get, ParseFourcc);
     }
     return merged;
 }
