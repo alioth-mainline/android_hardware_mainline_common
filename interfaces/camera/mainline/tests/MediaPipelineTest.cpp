@@ -432,6 +432,23 @@ TEST_F(JpegStillSensor, LeavesJpegOut) {
     EXPECT_EQ(Fourccs(false), std::vector<uint32_t>{V4L2_PIX_FMT_VYUY});
 }
 
+TEST_F(JpegStillSensor, KeepsTheStillSizes) {
+    auto open = graph_.Openers();
+    auto media = open.media("/dev/media0");
+    ASSERT_TRUE(media.ok());
+    auto cameras = DiscoverMediaCameras(media->get(), open, false, /*mbus_jpeg=*/true);
+    ASSERT_EQ(cameras.size(), 1u);
+    EXPECT_TRUE(cameras[0].pipeline->still_sizes.empty());
+
+    cameras = DiscoverMediaCameras(media->get(), open, false, /*mbus_jpeg=*/false);
+    ASSERT_EQ(cameras.size(), 1u);
+    ASSERT_EQ(cameras[0].pipeline->still_sizes.size(), 1u);
+    EXPECT_EQ(cameras[0].pipeline->still_sizes[0].width, 3264u);
+    const auto* format = cameras[0].pipeline->FindFormat(V4L2_PIX_FMT_JPEG);
+    ASSERT_NE(format, nullptr);
+    EXPECT_EQ(format->sensor_code, uint32_t{MEDIA_BUS_FMT_JPEG_1X8});
+}
+
 TEST_F(JpegStillSensor, KeepsOtherFormatsWithActiveFormat) {
     auto& subdev = graph_.SubDevice("/dev/v4l-subdev0");
     subdev.formats[0] = {MEDIA_BUS_FMT_VYUY8_2X8, 1920, 1080};

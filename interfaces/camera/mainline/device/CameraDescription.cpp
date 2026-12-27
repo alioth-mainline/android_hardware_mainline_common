@@ -50,6 +50,8 @@ constexpr float kNominalHyperfocalDistance = 0.5f;
 // duration of JPEG streams.
 constexpr int64_t kJpegStallNsPerPixel = 40;
 
+constexpr int64_t kStillStallNs = 3'000'000'000;
+
 // Room for the APP1 segment (EXIF and thumbnail) on top of the image data.
 constexpr int32_t kJpegHeaderSize = 256 * 1024;
 
@@ -126,13 +128,29 @@ std::shared_ptr<const CameraDescription> CameraDescription::Create(const CameraC
 }
 
 CameraDescription::CameraDescription(const CameraCandidate& candidate, int32_t flash_levels)
-    : candidate_(candidate), flash_levels_(flash_levels), planner_(candidate.formats) {}
+    : candidate_(candidate), flash_levels_(flash_levels), planner_(candidate.formats) {
+    const auto& wanted = candidate_.properties.still_size;
+    if (!wanted.has_value()) return;
+    if (candidate_.pipeline != nullptr && !planner_.IsOutputSize(*wanted)) {
+        for (const auto& size : candidate_.pipeline->still_sizes) {
+            if (size.width == static_cast<uint32_t>(wanted->width) &&
+                size.height == static_cast<uint32_t>(wanted->height)) {
+                still_size_ = wanted;
+            }
+        }
+    }
+    if (!still_size_.has_value()) {
+        LOG(WARNING) << candidate_.key << ": no still capture of " << wanted->width << "x"
+                     << wanted->height;
+    }
+}
 
 void CameraDescription::BuildCharacteristics() {
     const Size array = planner_.MaxSize();
     max_zoom_ = kMaxDigitalZoom;
-    jpeg_max_size_ = static_cast<int32_t>(
-            std::min<int64_t>(array.Area() * 3 / 2 + kJpegHeaderSize, INT32_MAX));
+    jpeg_max_size_ = static_cast<int32_t>(std::min<int64_t>(
+            std::max(array.Area(), still_size_.value_or(Size{}).Area()) * 3 / 2 + kJpegHeaderSize,
+            INT32_MAX));
 
     // Fixed ranges for every frame rate, plus variable ones reaching down to
     // kMinRangeFrameRate.
@@ -313,6 +331,17 @@ void CameraDescription::BuildCharacteristics() {
                                    {f, output.size.width, output.size.height, stall});
         }
     }
+    if (still_size_.has_value()) {
+        const auto f = static_cast<int32_t>(PixelFormat::BLOB);
+        configurations.insert(configurations.end(),
+                              {f, still_size_->width, still_size_->height,
+                               ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS_OUTPUT});
+        min_durations.insert(min_durations.end(),
+                             {f, still_size_->width, still_size_->height,
+                              planner_.OutputSizes().front().min_frame_duration_ns});
+        stall_durations.insert(stall_durations.end(),
+                               {f, still_size_->width, still_size_->height, kStillStallNs});
+    }
     m.Set(ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS, configurations);
     m.Set(ANDROID_SCALER_AVAILABLE_MIN_FRAME_DURATIONS, min_durations);
     m.Set(ANDROID_SCALER_AVAILABLE_STALL_DURATIONS, stall_durations);
@@ -448,6 +477,7 @@ std::optional<CaptureMode> CameraDescription::PlanStreams(const device::StreamCo
         }
 
         const Size size = {stream.width, stream.height};
+        if (stream.format == PixelFormat::BLOB && size == still_size_) continue;
         if (!planner_.IsOutputSize(size)) {
             *why = what + ": unsupported size";
             return std::nullopt;

@@ -75,6 +75,16 @@ std::optional<std::vector<std::string>> ParseLedNames(const std::string& value) 
     return names;
 }
 
+std::optional<Size> ParseSize(const std::string& value) {
+    const auto parts = ::android::base::Split(value, "x");
+    Size size;
+    if (parts.size() != 2 || !::android::base::ParseInt(parts[0], &size.width, 1) ||
+        !::android::base::ParseInt(parts[1], &size.height, 1)) {
+        return std::nullopt;
+    }
+    return size;
+}
+
 std::optional<std::string> ParseString(const std::string& value) {
     return value;
 }
@@ -158,6 +168,7 @@ Properties::DeviceProperties Properties::LoadDeviceProperties(
         Merge(&merged.sensor_width, prefix, "sensor_width", get, ParsePositiveFloat);
         Merge(&merged.capture_entity, prefix, "capture_entity", get, ParseString);
         Merge(&merged.capture_format, prefix, "capture_format", get, ParseFourcc);
+        Merge(&merged.still_size, prefix, "still_size", get, ParseSize);
     }
     return merged;
 }

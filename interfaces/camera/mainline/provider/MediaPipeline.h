@@ -61,6 +61,9 @@ struct MediaPipeline {
     std::vector<Hop> hops;
     std::string video_node;
     std::vector<Format> formats;
+    // Sizes of the sensor's JPEG still capture, when it was left out of the
+    // formats the camera streams in.
+    std::vector<FrameSize> still_sizes;
     // V4L2 flash sub-devices linked to the sensor (ancillary links).
     std::vector<std::string> flash_subdevs;
 
@@ -80,7 +83,8 @@ struct MediaCamera {
 // video node for each. Sensors without a usable pipeline are logged and come
 // back with an empty `pipeline`. With `software_isp`, raw Bayer only sensors
 // get a pipeline delivering raw formats the software ISP reads, when no path
-// processes their data. Without `mbus_jpeg`, JPEG_1X8 is not offered.
+// processes their data. Without `mbus_jpeg`, JPEG_1X8 is only
+// offered as a still capture (MediaPipeline::still_sizes).
 // `capture_entity` names the video node entity to prefer for a sensor entity,
 // empty for none. `capture_format` names a pixel format the video node
 // converts a sensor's YUV / RGB data to, 0 for none.

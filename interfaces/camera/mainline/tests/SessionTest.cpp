@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <linux/media-bus-format.h>
+#include <linux/media.h>
 #include <linux/videodev2.h>
 
 #include <algorithm>
@@ -25,9 +27,11 @@
 
 #include "device/CameraDevice.h"
 #include "device/RequestTemplates.h"
+#include "jpeg/JpegEncoder.h"
 #include "session/CameraDeviceSession.h"
 #include "tests/FakeFlashLed.h"
 #include "tests/FakeGraphicBuffers.h"
+#include "tests/FakeMedia.h"
 #include "tests/FakeVideoDevice.h"
 
 namespace aidl::android::hardware::camera::mainline {
@@ -326,6 +330,101 @@ TEST(SessionOpenTest, DeviceGone) {
                                                std::make_shared<FakeGraphicBuffers>(), &status);
     EXPECT_EQ(session, nullptr);
     EXPECT_EQ(status, Status::CAMERA_DISCONNECTED);
+}
+
+TEST(SessionStillTest, InterruptsTheStream) {
+    constexpr Size kStill = {1280, 960};
+    FakeMediaGraph graph;
+    const uint32_t enabled = MEDIA_LNK_FL_ENABLED | MEDIA_LNK_FL_IMMUTABLE;
+    const auto sensor = graph.AddEntity("Sensor", MEDIA_ENT_F_CAM_SENSOR, "/dev/v4l-subdev0", 0, 1);
+    const auto video = graph.AddEntity("Capture", MEDIA_ENT_F_IO_V4L, "/dev/video0", 1, 0);
+    graph.AddLink(sensor, 0, video, 0, enabled);
+    auto& subdev = graph.SubDevice("/dev/v4l-subdev0");
+    subdev.codes[0] = {MEDIA_BUS_FMT_YUYV8_2X8, MEDIA_BUS_FMT_JPEG_1X8};
+    subdev.sizes[{0, MEDIA_BUS_FMT_YUYV8_2X8}] = {{kWidth, kHeight, {{1, 30}}}};
+    subdev.sizes[{0, MEDIA_BUS_FMT_JPEG_1X8}] = {{kStill.width, kStill.height, {}}};
+    for (const uint32_t id : {V4L2_CID_AUTO_FOCUS_START, V4L2_CID_AUTO_FOCUS_STOP,
+                              V4L2_CID_AUTO_FOCUS_STATUS, V4L2_CID_FOCUS_AUTO}) {
+        subdev.controls[id] = 0;
+    }
+    graph.SetVideoFormats("/dev/video0", MEDIA_BUS_FMT_YUYV8_2X8,
+                          {FakeVideoDevice::Format(V4L2_PIX_FMT_YUYV, kWidth, kHeight)});
+    graph.SetVideoFormats(
+            "/dev/video0", MEDIA_BUS_FMT_JPEG_1X8,
+            {FakeVideoDevice::Format(V4L2_PIX_FMT_JPEG, kStill.width, kStill.height)});
+
+    auto open = graph.Openers();
+    auto media = open.media("/dev/media0");
+    ASSERT_TRUE(media.ok());
+    const auto cameras = DiscoverMediaCameras(media->get(), open, false, /*mbus_jpeg=*/false);
+    ASSERT_EQ(cameras.size(), 1u);
+    CameraCandidate candidate;
+    candidate.key = "/sys/devices/test";
+    candidate.internal = true;
+    candidate.info = FakeVideoDevice::UvcInfo("video0", candidate.key);
+    candidate.formats = cameras[0].formats;
+    candidate.pipeline = cameras[0].pipeline;
+    candidate.properties.still_size = kStill;
+    candidate.focus = {.autofocus = true, .continuous = true};
+    auto description = CameraDescription::Create(candidate);
+    ASSERT_NE(description, nullptr);
+
+    I420Image picture;
+    picture.Resize(kStill.width, kStill.height);
+    std::fill_n(picture.y(), kStill.Area() * 3 / 2, 128);
+    picture.full_range = true;
+    std::vector<uint8_t> jpeg(1024 * 1024);
+    jpeg.resize(EncodeJpeg(picture, 90, {}, jpeg.data(), jpeg.size()));
+    auto stream = std::make_shared<FakeVideoDevice::Stream>();
+    const std::vector<uint8_t> yuyv(kWidth * kHeight * 2, 128);
+    stream->frames = {yuyv, jpeg, yuyv};
+    open.video = [=](const std::string&) -> ::android::base::Result<std::unique_ptr<VideoDevice>> {
+        return std::make_unique<FakeVideoDevice>(candidate.info, candidate.formats, stream);
+    };
+
+    auto callback = ::ndk::SharedRefBase::make<FakeCallback>();
+    Status status;
+    auto session = CameraDeviceSession::Create("test", description, callback, open,
+                                               std::make_shared<FakeGraphicBuffers>(), &status);
+    ASSERT_EQ(status, Status::OK);
+    MQDescriptor<int8_t, SynchronizedReadWrite> queue;
+    ASSERT_TRUE(session->getCaptureResultMetadataQueue(&queue).isOk());
+    callback->SetResultQueue(std::make_unique<ResultQueue>(queue));
+    auto blob = MakeStream(1, kStill.width, kStill.height, PixelFormat::BLOB);
+    blob.dataSpace = Dataspace::JFIF;
+    blob.bufferSize = description->jpeg_max_size();
+    std::vector<HalStream> hal;
+    ASSERT_TRUE(session->configureStreams(
+                               Config({MakeStream(0, kWidth, kHeight, PixelFormat::YCBCR_420_888),
+                                       blob}),
+                               &hal)
+                        .isOk());
+
+    for (int frame = 1; frame <= 3; ++frame) {
+        std::vector<CaptureRequest> requests(1);
+        requests[0].frameNumber = frame;
+        requests[0].inputBuffer.streamId = -1;
+        auto settings = *BuildRequestTemplate(*description, RequestTemplate::PREVIEW);
+        settings.SetU8(ANDROID_CONTROL_AF_MODE, ANDROID_CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+        settings.SetU8(ANDROID_CONTROL_AF_TRIGGER, frame == 1 ? ANDROID_CONTROL_AF_TRIGGER_START
+                                                              : ANDROID_CONTROL_AF_TRIGGER_IDLE);
+        requests[0].settings = settings.ToAidl();
+        requests[0].outputBuffers = frame == 2 ? BufferList(Buffer(0, frame), Buffer(1, 10))
+                                               : BufferList(Buffer(0, frame));
+        int32_t processed = 0;
+        ASSERT_TRUE(session->processCaptureRequest(requests, {}, &processed).isOk());
+    }
+    ASSERT_TRUE(callback->WaitForResults(3));
+    for (const auto& result : callback->results()) {
+        for (const auto& buffer : result.outputBuffers) EXPECT_EQ(buffer.status, BufferStatus::OK);
+        ASSERT_TRUE(result.metadata.has_value());
+        EXPECT_EQ(result.metadata->GetU8(ANDROID_CONTROL_AF_STATE),
+                  ANDROID_CONTROL_AF_STATE_FOCUSED_LOCKED);
+    }
+    EXPECT_EQ(subdev.controls[V4L2_CID_FOCUS_AUTO], 0);
+    EXPECT_TRUE(session->close().isOk());
+    EXPECT_EQ(stream->starts, 3);
+    EXPECT_EQ(stream->format->fourcc, uint32_t{V4L2_PIX_FMT_YUYV});
 }
 
 TEST_F(SessionTest, ConfigureStreams) {

@@ -167,6 +167,8 @@ class CameraDeviceSession : public device::BnCameraDeviceSession {
     // The captured frame, unless `capture_` kept it.
     I420Image frame_;
     I420Image scratch_;
+    // The JPEG `frame_` was decoded from, when it is a still capture.
+    std::vector<uint8_t> still_;
     JpegContext jpeg_context_;
     JpegWorkspace jpeg_workspace_;
     bool device_lost_ = false;

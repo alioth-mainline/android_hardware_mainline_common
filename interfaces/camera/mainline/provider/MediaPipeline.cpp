@@ -181,10 +181,12 @@ std::vector<FormatDescription> EvaluateFormats(MediaPipeline* pipeline, SubDevic
     }
     // A still capture mode is the only one with the largest size, so planning
     // picks it and the session never gets a frame.
+    bool jpeg_still = false;
     if (!mbus_jpeg) {
-        sensor_codes.erase(std::remove(sensor_codes.begin(), sensor_codes.end(),
-                                       static_cast<uint32_t>(MEDIA_BUS_FMT_JPEG_1X8)),
-                           sensor_codes.end());
+        const auto jpeg = std::remove(sensor_codes.begin(), sensor_codes.end(),
+                                      static_cast<uint32_t>(MEDIA_BUS_FMT_JPEG_1X8));
+        jpeg_still = !raw && jpeg != sensor_codes.end();
+        sensor_codes.erase(jpeg, sensor_codes.end());
     }
     const auto converter = std::find_if(pipeline->hops.begin(), pipeline->hops.end(),
                                         [](const auto& hop) { return hop.converter; });
@@ -275,6 +277,17 @@ std::vector<FormatDescription> EvaluateFormats(MediaPipeline* pipeline, SubDevic
             }
             pipeline->formats.push_back(std::move(entry));
             formats.push_back(std::move(description));
+        }
+    }
+
+    if (jpeg_still && converter == pipeline->hops.end() && !formats.empty()) {
+        const auto* node_formats = cache->Formats(pipeline->video_node, MEDIA_BUS_FMT_JPEG_1X8);
+        if (node_formats != nullptr &&
+            std::any_of(node_formats->begin(), node_formats->end(),
+                        [](const auto& format) { return format.fourcc == V4L2_PIX_FMT_JPEG; })) {
+            pipeline->formats.push_back({V4L2_PIX_FMT_JPEG, MEDIA_BUS_FMT_JPEG_1X8});
+            pipeline->still_sizes =
+                    sensor->EnumerateSizes(pipeline->sensor_pad, MEDIA_BUS_FMT_JPEG_1X8);
         }
     }
     return formats;

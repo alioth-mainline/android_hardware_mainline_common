@@ -87,6 +87,15 @@ TEST_F(DevicePropertiesTest, Lens) {
     }
 }
 
+TEST_F(DevicePropertiesTest, StillSize) {
+    values_["vendor.camera.device.a.still_size"] = "3264x2448";
+    EXPECT_EQ(Load({"a"}).still_size, (Size{3264, 2448}));
+    values_["vendor.camera.device.b.still_size"] = "3264";
+    EXPECT_FALSE(Load({"b"}).still_size.has_value());
+    values_["vendor.camera.device.c.still_size"] = "0x2448";
+    EXPECT_FALSE(Load({"c"}).still_size.has_value());
+}
+
 TEST_F(DevicePropertiesTest, EmptySelectorIgnored) {
     values_["vendor.camera.device..internal"] = "true";
     EXPECT_FALSE(Load({""}).internal.has_value());
