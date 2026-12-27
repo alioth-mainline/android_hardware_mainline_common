@@ -103,6 +103,22 @@ std::vector<uint8_t> U8s(const Metadata& m, uint32_t tag) {
     return std::vector<uint8_t>(entry->data.u8, entry->data.u8 + entry->count);
 }
 
+TEST(CameraDescriptionTest, Autofocus) {
+    CameraCandidate candidate = Webcam(true, Facing::kBack, 90);
+    candidate.focus = {.autofocus = true, .continuous = true};
+    auto description = CameraDescription::Create(candidate);
+    ASSERT_NE(description, nullptr);
+    const Metadata& m = description->characteristics();
+    EXPECT_EQ(U8s(m, ANDROID_CONTROL_AF_AVAILABLE_MODES).size(), 4u);
+    const float closest = m.GetFloat(ANDROID_LENS_INFO_MINIMUM_FOCUS_DISTANCE).value_or(0.0f);
+    const float hyperfocal = m.GetFloat(ANDROID_LENS_INFO_HYPERFOCAL_DISTANCE).value_or(0.0f);
+    EXPECT_GT(hyperfocal, 0.0f);
+    EXPECT_LE(hyperfocal, closest);
+
+    auto fixed = CameraDescription::Create(Webcam(true, Facing::kBack, 90));
+    EXPECT_EQ(U8s(fixed->characteristics(), ANDROID_CONTROL_AF_AVAILABLE_MODES).size(), 1u);
+}
+
 TEST(CameraDescriptionTest, Flash) {
     auto none = CameraDescription::Create(Webcam(true, Facing::kBack, 90));
     ASSERT_NE(none, nullptr);

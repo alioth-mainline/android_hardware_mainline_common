@@ -114,7 +114,7 @@ CameraDeviceSession::CameraDeviceSession(std::string name,
       buffers_(std::move(buffers)),
       flash_(std::move(flash)),
       capture_(std::move(device), std::move(pipeline),
-               description_->candidate().properties.black_level),
+               description_->candidate().properties.black_level, description_->candidate().focus),
       flash_control_(flash_ != nullptr) {
     jpeg_context_.characteristics = &description_->characteristics();
     jpeg_context_.make = ::android::base::GetProperty("ro.product.manufacturer", "");
@@ -499,6 +499,9 @@ void CameraDeviceSession::Process(PendingRequest& request, uint8_t pipeline_dept
     Metadata metadata = BuildResult(*request.settings, parsed, timestamp, pipeline_depth);
     metadata.SetU8(ANDROID_CONTROL_AE_STATE, flash.ae_state);
     metadata.SetU8(ANDROID_FLASH_STATE, flash.flash_state);
+    metadata.SetU8(ANDROID_CONTROL_AF_STATE, capture_.focus().state());
+    metadata.SetU8(ANDROID_LENS_STATE, capture_.focus().moving() ? ANDROID_LENS_STATE_MOVING
+                                                                 : ANDROID_LENS_STATE_STATIONARY);
     SendResult(std::move(result), &metadata);
 }
 

@@ -273,6 +273,7 @@ std::optional<CameraCandidate> ProbeCaptureNode(const Properties& properties,
         return std::nullopt;
     }
 
+    candidate.focus = ProbeFocusControls(*device);
     ResolvePlacement(properties, device, /*sensor=*/false, &candidate);
     candidate.prefer_rgb = candidate.properties.prefer_rgb.value_or(properties.prefer_rgb);
     candidate.advertise_rgb = candidate.properties.advertise_rgb.value_or(properties.advertise_rgb);
@@ -330,6 +331,17 @@ std::vector<CameraCandidate> ProbeMediaDevice(const Properties& properties, Medi
         }
         candidate.formats = std::move(camera.formats);
         candidate.pipeline = camera.pipeline;
+        std::vector<std::unique_ptr<SubDevice>> stages;
+        ChainedControls controls;
+        controls.Add(sensor->get());
+        for (const auto& hop : pipeline.hops) {
+            if (hop.sink_subdev.empty()) continue;
+            auto stage = open.subdev(hop.sink_subdev);
+            if (!stage.ok()) continue;
+            controls.Add(stage->get());
+            stages.push_back(std::move(*stage));
+        }
+        candidate.focus = ProbeFocusControls(controls);
 
         ResolvePlacement(properties, sensor->get(), /*sensor=*/true, &candidate);
         candidate.prefer_rgb = candidate.properties.prefer_rgb.value_or(properties.prefer_rgb);

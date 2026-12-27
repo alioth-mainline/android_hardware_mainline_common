@@ -41,6 +41,13 @@ Result<std::unique_ptr<PipelineController>> PipelineController::Open(
     std::unique_ptr<PipelineController> controller(new PipelineController(
             std::move(pipeline), open, std::move(*media), std::move(*sensor)));
     if (auto result = controller->EnableLinks(); !result.ok()) return result.error();
+    controller->controls_.Add(controller->sensor_.get());
+    for (const auto& hop : controller->pipeline_->hops) {
+        if (hop.sink_subdev.empty()) continue;
+        auto stage = controller->Stage(hop.sink_subdev);
+        if (!stage.ok()) return stage.error();
+        controller->controls_.Add(*stage);
+    }
     return controller;
 }
 

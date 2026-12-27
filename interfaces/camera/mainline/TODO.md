@@ -18,6 +18,7 @@ Everything `INITIAL_IMPLEMENTATION.md` asks for is implemented.
 | `capture_format=YU12` (`i9100_mainline`, FIMC converts the sensors' YUV422) | preview, still capture, video |
 | Flash and torch | `i9100_mainline`, rear camera |
 | Camera hwdb (`70-cameras.hwdb`, installed by the device tree) | not verified: tests pushed only the APEX. It covers few devices, mostly x86 laptops, so it is low priority |
+| Autofocus on sensors that focus by themselves (`V4L2_CID_AUTO_FOCUS_*`) | `i9100_mainline`, rear sensor: continuous and triggered |
 | Scaled sizes from media pipeline scaling stages | `i9100_mainline`, front sensor: 640x480 out of 1600x1200 |
 | Discovery format cache (one lookup per video node and code per scan) | not built yet |
 
@@ -72,9 +73,9 @@ Quality, mostly for the phones (CAMSS + software ISP):
    resolution, e.g. 13 MP, is slow); flicker (50 / 60 Hz) aware exposure;
    advertise longer minimum frame durations for raw modes where processing
    is slower than the sensor.
-4. Autofocus: lens sub-devices (VCM) through ancillary links,
-   `V4L2_CID_FOCUS_ABSOLUTE`, a contrast AF algorithm on ISP statistics, and
-   the AF modes / states / triggers. Everything is fixed focus now.
+4. Autofocus for lens sub-devices (VCM) through ancillary links:
+   `V4L2_CID_FOCUS_ABSOLUTE` and a contrast AF algorithm on ISP statistics.
+   Only sensors that focus by themselves (`V4L2_CID_AUTO_FOCUS_*`) do now.
 5. Exposure compensation (`AE_COMPENSATION_RANGE` is 0 now), through the
    ISP's AE target or V4L2 exposure controls.
 6. Flash: real flash current through the LED flash class strobe

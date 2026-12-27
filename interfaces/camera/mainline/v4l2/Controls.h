@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace aidl::android::hardware::camera::mainline {
 
@@ -32,6 +33,33 @@ class ControlDevice {
     // with its vertical blanking); nullopt when it does not exist.
     virtual std::optional<ControlRange> GetControlRange(uint32_t /*id*/) { return std::nullopt; }
 };
+
+// Several devices as one, e.g. the stages of a capture pipeline: a control
+// goes to the first that has it. The devices must outlive this.
+class ChainedControls : public ControlDevice {
+  public:
+    void Add(ControlDevice* device) { devices_.push_back(device); }
+
+    bool HasControl(uint32_t id) override { return Owner(id) != nullptr; }
+    std::optional<int32_t> GetControl(uint32_t id) override;
+    bool SetControl(uint32_t id, int32_t value) override;
+    std::optional<ControlRange> GetControlRange(uint32_t id) override;
+
+  private:
+    ControlDevice* Owner(uint32_t id);
+
+    std::vector<ControlDevice*> devices_;
+};
+
+// Triggered autofocus, as far as a device's controls allow it.
+struct FocusControls {
+    // V4L2_CID_AUTO_FOCUS_START, _STOP and _STATUS.
+    bool autofocus = false;
+    // V4L2_CID_FOCUS_AUTO next to them: continuous autofocus.
+    bool continuous = false;
+};
+
+FocusControls ProbeFocusControls(ControlDevice& device);
 
 // ioctl() retrying on EINTR.
 int Xioctl(int fd, unsigned request, void* arg);

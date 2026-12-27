@@ -53,4 +53,36 @@ bool SetV4l2Control(int fd, const char* name, uint32_t id, int32_t value) {
     return true;
 }
 
+ControlDevice* ChainedControls::Owner(uint32_t id) {
+    for (auto* device : devices_) {
+        if (device->HasControl(id)) return device;
+    }
+    return nullptr;
+}
+
+std::optional<int32_t> ChainedControls::GetControl(uint32_t id) {
+    auto* device = Owner(id);
+    return device != nullptr ? device->GetControl(id) : std::nullopt;
+}
+
+bool ChainedControls::SetControl(uint32_t id, int32_t value) {
+    auto* device = Owner(id);
+    return device != nullptr && device->SetControl(id, value);
+}
+
+std::optional<ControlRange> ChainedControls::GetControlRange(uint32_t id) {
+    auto* device = Owner(id);
+    return device != nullptr ? device->GetControlRange(id) : std::nullopt;
+}
+
+FocusControls ProbeFocusControls(ControlDevice& device) {
+    FocusControls focus;
+    focus.autofocus = device.HasControl(V4L2_CID_AUTO_FOCUS_START) &&
+                      device.HasControl(V4L2_CID_AUTO_FOCUS_STOP) &&
+                      device.HasControl(V4L2_CID_AUTO_FOCUS_STATUS);
+    if (!focus.autofocus) return focus;
+    focus.continuous = device.HasControl(V4L2_CID_FOCUS_AUTO);
+    return focus;
+}
+
 }  // namespace aidl::android::hardware::camera::mainline

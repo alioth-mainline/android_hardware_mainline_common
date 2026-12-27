@@ -33,8 +33,9 @@ class PipelineController {
     // Sets the sensor's frame interval; returns the one applied.
     ::android::base::Result<Fraction> SetFrameInterval(const Fraction& interval);
 
-    // The sensor, for exposure / white balance and other camera controls.
-    ControlDevice* sensor() { return sensor_.get(); }
+    // For exposure / white balance and other camera controls, which may sit on
+    // the sensor or on a later stage such as an ISP.
+    ControlDevice* controls() { return &controls_; }
 
   private:
     PipelineController(std::shared_ptr<const MediaPipeline> pipeline, DeviceOpeners open,
@@ -49,6 +50,7 @@ class PipelineController {
     std::unique_ptr<SubDevice> sensor_;
     // Intermediate stages, by device node, opened when first needed.
     std::map<std::string, std::unique_ptr<SubDevice>> stages_;
+    ChainedControls controls_;
 };
 
 }  // namespace aidl::android::hardware::camera::mainline

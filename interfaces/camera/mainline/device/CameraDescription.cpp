@@ -39,6 +39,9 @@ constexpr float kMaxDigitalZoom = 4.0f;
 constexpr float kNominalSensorWidthMm = 3.6f;
 constexpr float kNominalHorizontalFovDegrees = 70.0f;
 constexpr float kNominalAperture = 2.0f;
+// Closest focus of an autofocus lens (10 cm), in dioptres.
+constexpr float kNominalMinimumFocusDistance = 10.0f;
+constexpr float kNominalHyperfocalDistance = 0.5f;
 
 // Time the JPEG encoder is assumed to take per pixel, for the stall
 // duration of JPEG streams.
@@ -150,6 +153,7 @@ void CameraDescription::BuildCharacteristics() {
     aperture_ = kNominalAperture;
 
     Metadata& m = characteristics_;
+    const FocusControls& focus = candidate_.focus;
 
     // android.colorCorrection: nothing to correct, FAST is the same as OFF.
     m.Set(ANDROID_COLOR_CORRECTION_AVAILABLE_ABERRATION_MODES,
@@ -174,7 +178,13 @@ void CameraDescription::BuildCharacteristics() {
     m.Set(ANDROID_CONTROL_AE_COMPENSATION_RANGE, std::vector<int32_t>{0, 0});
     m.Set(ANDROID_CONTROL_AE_COMPENSATION_STEP, std::vector<camera_metadata_rational_t>{{1, 2}});
     m.SetU8(ANDROID_CONTROL_AE_LOCK_AVAILABLE, ANDROID_CONTROL_AE_LOCK_AVAILABLE_TRUE);
-    m.Set(ANDROID_CONTROL_AF_AVAILABLE_MODES, std::vector<uint8_t>{ANDROID_CONTROL_AF_MODE_OFF});
+    std::vector<uint8_t> af_modes = {ANDROID_CONTROL_AF_MODE_OFF};
+    if (focus.autofocus) af_modes.push_back(ANDROID_CONTROL_AF_MODE_AUTO);
+    if (focus.continuous) {
+        af_modes.push_back(ANDROID_CONTROL_AF_MODE_CONTINUOUS_VIDEO);
+        af_modes.push_back(ANDROID_CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+    }
+    m.Set(ANDROID_CONTROL_AF_AVAILABLE_MODES, af_modes);
     m.Set(ANDROID_CONTROL_AVAILABLE_EFFECTS, std::vector<uint8_t>{ANDROID_CONTROL_EFFECT_MODE_OFF});
     m.Set(ANDROID_CONTROL_AVAILABLE_MODES, std::vector<uint8_t>{ANDROID_CONTROL_MODE_AUTO});
     m.Set(ANDROID_CONTROL_AVAILABLE_SCENE_MODES,
@@ -224,9 +234,10 @@ void CameraDescription::BuildCharacteristics() {
           std::vector<uint8_t>{ANDROID_LENS_OPTICAL_STABILIZATION_MODE_OFF});
     m.SetU8(ANDROID_LENS_INFO_FOCUS_DISTANCE_CALIBRATION,
             ANDROID_LENS_INFO_FOCUS_DISTANCE_CALIBRATION_UNCALIBRATED);
-    // Fixed focus.
-    m.SetFloat(ANDROID_LENS_INFO_HYPERFOCAL_DISTANCE, 0.0f);
-    m.SetFloat(ANDROID_LENS_INFO_MINIMUM_FOCUS_DISTANCE, 0.0f);
+    m.SetFloat(ANDROID_LENS_INFO_HYPERFOCAL_DISTANCE,
+               focus.autofocus ? kNominalHyperfocalDistance : 0.0f);
+    m.SetFloat(ANDROID_LENS_INFO_MINIMUM_FOCUS_DISTANCE,
+               focus.autofocus ? kNominalMinimumFocusDistance : 0.0f);
 
     // android.request
     m.Set(ANDROID_REQUEST_AVAILABLE_CAPABILITIES,
