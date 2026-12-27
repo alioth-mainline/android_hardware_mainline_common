@@ -69,6 +69,8 @@ class FakeVideoDevice : public VideoDevice {
     bool IsStreaming() const override { return streaming_; }
     ::android::base::Result<CapturedFrame> DequeueFrame(std::chrono::milliseconds timeout) override;
     ::android::base::Result<void> QueueFrame(uint32_t index) override;
+    ::android::base::Result<::android::base::unique_fd> ExportBuffer(uint32_t index,
+                                                                     uint32_t plane) override;
 
     std::map<uint32_t, int32_t>& controls() { return controls_; }
     std::map<uint32_t, ControlRange>& ranges() { return ranges_; }

@@ -40,6 +40,7 @@ Commit subject prefix: `intf/camera/mainline: ...`.
 | `device/StreamPlanner.*`          | Output sizes / durations, capture mode selection for a set of outputs |
 | `device/RequestTemplates.*`       | Default request settings |
 | `session/CameraDeviceSession.*`   | `BnCameraDeviceSession`: stream configuration, request validation, buffer cache, FMQs, worker thread |
+| `include/camera_hal_mainline/Scaler.h` | Optional hardware scaler from capture to YUV output dma-bufs, CPU fallback; linked by the `scaler` Soong variable |
 | `session/CaptureStream.*`         | The session's V4L2 device: format, frame interval, streaming, frame to I420 (raw ones through the ISP) with boottime timestamp |
 | `session/DeviceControls.*`        | AE / AWB lock, antibanding, constant frame rate, exposure compensation, white balance, effects and ISO on V4L2 controls |
 | `session/PipelineController.*`    | Enables a media pipeline's links, sets its formats, sensor frame interval and controls |

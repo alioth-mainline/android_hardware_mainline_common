@@ -16,6 +16,7 @@
 #include <vector>
 
 #include <android-base/result.h>
+#include <android-base/unique_fd.h>
 
 #include "v4l2/Controls.h"
 
@@ -145,6 +146,10 @@ class VideoDevice : public ControlDevice {
             std::chrono::milliseconds timeout) = 0;
     // Hands a dequeued buffer back to the driver.
     virtual ::android::base::Result<void> QueueFrame(uint32_t index) = 0;
+    // A dma-buf of one plane of a capture buffer. Only while streaming; the
+    // contents are stable between DequeueFrame() and QueueFrame().
+    virtual ::android::base::Result<::android::base::unique_fd> ExportBuffer(uint32_t index,
+                                                                             uint32_t plane) = 0;
 };
 
 // Opens video nodes. A parameter wherever the unit tests need a fake.
