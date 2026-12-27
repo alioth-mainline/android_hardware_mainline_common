@@ -116,6 +116,38 @@ TEST_F(VimcGraph, ConfiguresTheStages) {
     EXPECT_FALSE((*controller)->Configure(V4L2_PIX_FMT_YUYV, {1920, 1080}).ok());
 }
 
+TEST_F(VimcGraph, OffersScaledSizes) {
+    auto& scaler = graph_.SubDevice("/dev/v4l-subdev4");
+    scaler.selections[{0, V4L2_SEL_TGT_COMPOSE}] = {};
+    scaler.selections[{1, V4L2_SEL_TGT_CROP}] = {};
+
+    auto open = graph_.Openers();
+    auto media = open.media("/dev/media0");
+    ASSERT_TRUE(media.ok());
+    auto cameras = DiscoverMediaCameras(media->get(), open);
+    ASSERT_EQ(cameras.size(), 1u);
+    ASSERT_NE(cameras[0].pipeline, nullptr);
+    const auto* format = cameras[0].pipeline->FindFormat(V4L2_PIX_FMT_RGB24);
+    ASSERT_NE(format, nullptr);
+    ASSERT_FALSE(format->scaled_sizes.empty());
+    const Size scaled{static_cast<int32_t>(format->scaled_sizes[0].width),
+                      static_cast<int32_t>(format->scaled_sizes[0].height)};
+
+    auto controller = PipelineController::Open(cameras[0].pipeline, open);
+    ASSERT_TRUE(controller.ok());
+    auto size = (*controller)->Configure(V4L2_PIX_FMT_RGB24, scaled);
+    ASSERT_TRUE(size.ok()) << size.error().message();
+    EXPECT_EQ(*size, scaled);
+    auto& sensor = graph_.SubDevice("/dev/v4l-subdev0");
+    EXPECT_EQ(sensor.formats[0].width, format->full_size.width);
+    EXPECT_EQ((scaler.selections[{0, V4L2_SEL_TGT_COMPOSE}].first), format->scaled_sizes[0].width);
+
+    scaler.refuse_selections = true;
+    size = (*controller)->Configure(V4L2_PIX_FMT_RGB24, scaled);
+    ASSERT_TRUE(size.ok()) << size.error().message();
+    EXPECT_EQ(static_cast<uint32_t>(size->width), format->full_size.width);
+}
+
 TEST_F(VimcGraph, BecomesAnInternalCamera) {
     auto open = graph_.Openers();
     auto media = open.media("/dev/media0");
@@ -440,6 +472,33 @@ TEST_F(JpegStillSensor, PrefersTheNodeWithTheConvertedFormat) {
     ASSERT_EQ(cameras.size(), 1u);
     ASSERT_NE(cameras[0].pipeline, nullptr);
     EXPECT_EQ(cameras[0].pipeline->video_node, "/dev/video1");
+}
+
+TEST_F(JpegStillSensor, DoesNotScaleJpeg) {
+    auto& scaler = graph_.SubDevice("/dev/v4l-subdev1");
+    scaler.selections[{0, V4L2_SEL_TGT_COMPOSE}] = {};
+    scaler.selections[{1, V4L2_SEL_TGT_CROP}] = {};
+    const auto stage =
+            graph_.AddEntity("Scaler", MEDIA_ENT_F_PROC_VIDEO_SCALER, "/dev/v4l-subdev1", 1, 1);
+    const auto video = graph_.AddEntity("Scaled", MEDIA_ENT_F_IO_V4L, "/dev/video1", 1, 0);
+    graph_.AddLink(sensor_, 0, stage, 0, 0);
+    graph_.AddLink(stage, 1, video, 0, 0);
+    graph_.SetVideoFormats("/dev/video1", MEDIA_BUS_FMT_VYUY8_2X8, {Pixel(V4L2_PIX_FMT_VYUY)});
+    graph_.SetVideoFormats("/dev/video1", MEDIA_BUS_FMT_JPEG_1X8, {Pixel(V4L2_PIX_FMT_JPEG)});
+    auto open = graph_.Openers();
+    auto media = open.media("/dev/media0");
+    ASSERT_TRUE(media.ok());
+    const auto cameras =
+            DiscoverMediaCameras(media->get(), open, false, true,
+                                 [](const std::string&) { return std::string("Scaled"); });
+    ASSERT_EQ(cameras.size(), 1u);
+    ASSERT_NE(cameras[0].pipeline, nullptr);
+    const auto* yuv = cameras[0].pipeline->FindFormat(V4L2_PIX_FMT_VYUY);
+    const auto* jpeg = cameras[0].pipeline->FindFormat(V4L2_PIX_FMT_JPEG);
+    ASSERT_NE(yuv, nullptr);
+    ASSERT_NE(jpeg, nullptr);
+    EXPECT_FALSE(yuv->scaled_sizes.empty());
+    EXPECT_TRUE(jpeg->scaled_sizes.empty());
 }
 
 TEST(PixelFormatsForMbusCodeTest, Mapping) {
