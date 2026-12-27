@@ -180,6 +180,7 @@ bool CameraDeviceSession::IsClosed() {
         return ToBinderStatus(Status::INTERNAL_ERROR);
     }
 
+    last_settings_.reset();
     const bool prefer_rgb = description_->candidate().prefer_rgb;
     std::map<int32_t, OutputStream> streams;
     for (const auto& stream : config.streams) {
