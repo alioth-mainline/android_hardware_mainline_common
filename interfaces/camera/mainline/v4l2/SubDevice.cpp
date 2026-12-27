@@ -44,6 +44,9 @@ class V4l2SubDevice : public SubDevice {
     std::optional<ControlRange> GetControlRange(uint32_t id) override {
         return GetV4l2ControlRange(fd_.get(), id);
     }
+    std::vector<ControlMenuItem> GetControlMenu(uint32_t id) override {
+        return GetV4l2ControlMenu(fd_.get(), id);
+    }
     bool SetControl(uint32_t id, int32_t value) override {
         return SetV4l2Control(fd_.get(), path_.c_str(), id, value);
     }

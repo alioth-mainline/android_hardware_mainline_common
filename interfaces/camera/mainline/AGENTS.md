@@ -41,9 +41,9 @@ Commit subject prefix: `intf/camera/mainline: ...`.
 | `device/RequestTemplates.*`       | Default request settings |
 | `session/CameraDeviceSession.*`   | `BnCameraDeviceSession`: stream configuration, request validation, buffer cache, FMQs, worker thread |
 | `session/CaptureStream.*`         | The session's V4L2 device: format, frame interval, streaming, frame to I420 (raw ones through the ISP) with boottime timestamp |
-| `session/DeviceControls.*`        | AE / AWB lock, antibanding, constant frame rate on V4L2 controls |
+| `session/DeviceControls.*`        | AE / AWB lock, antibanding, constant frame rate, exposure compensation, white balance, effects and ISO on V4L2 controls |
 | `session/PipelineController.*`    | Enables a media pipeline's links, sets its formats, sensor frame interval and controls |
-| `session/RequestSettings.*`       | Per-request settings (zoom, fps range, locks, test pattern, flash), result metadata |
+| `session/RequestSettings.*`       | Per-request settings (zoom, fps range, locks, picture controls, test pattern, flash), result metadata |
 | `session/FocusControl.*`          | AF modes, triggers and states on the sensor's autofocus controls |
 | `session/FlashControl.*`          | When a session lights the flash (torch / single / auto / always, pre-flash), AE and flash states |
 | `isp/BayerFormat.*`               | Raw Bayer pixel formats the ISP reads: pattern, bit depth, packing, unpacking |

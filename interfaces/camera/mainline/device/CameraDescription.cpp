@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <set>
 
 #include <aidl/android/hardware/camera/metadata/RequestAvailableColorSpaceProfilesMap.h>
@@ -20,6 +21,8 @@
 #include <android-base/logging.h>
 #include <android-base/stringprintf.h>
 #include <system/camera_metadata.h>
+
+#include "session/DeviceControls.h"
 
 namespace aidl::android::hardware::camera::mainline {
 
@@ -175,9 +178,26 @@ void CameraDescription::BuildCharacteristics() {
         fps_ranges.push_back(range[1]);
     }
     m.Set(ANDROID_CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES, fps_ranges);
-    m.Set(ANDROID_CONTROL_AE_COMPENSATION_RANGE, std::vector<int32_t>{0, 0});
-    m.Set(ANDROID_CONTROL_AE_COMPENSATION_STEP, std::vector<camera_metadata_rational_t>{{1, 2}});
+    const ImageControls& image = candidate_.image;
+    std::vector<int32_t> compensation = {0, 0};
+    camera_metadata_rational_t compensation_step = {1, 2};
+    if (image.exposure_step > 0) {
+        compensation = {image.exposure_bias.begin()->first, image.exposure_bias.rbegin()->first};
+        const int32_t divisor = std::gcd(image.exposure_step, 1000);
+        compensation_step = {image.exposure_step / divisor, 1000 / divisor};
+    }
+    m.Set(ANDROID_CONTROL_AE_COMPENSATION_RANGE, compensation);
+    m.Set(ANDROID_CONTROL_AE_COMPENSATION_STEP,
+          std::vector<camera_metadata_rational_t>{compensation_step});
     m.SetU8(ANDROID_CONTROL_AE_LOCK_AVAILABLE, ANDROID_CONTROL_AE_LOCK_AVAILABLE_TRUE);
+    if (!image.sensitivities.empty()) {
+        m.Set(ANDROID_SENSOR_INFO_SENSITIVITY_RANGE,
+              std::vector<int32_t>{image.sensitivities.begin()->first,
+                                   image.sensitivities.rbegin()->first});
+        m.Set(ANDROID_CONTROL_AE_AVAILABLE_PRIORITY_MODES,
+              std::vector<uint8_t>{ANDROID_CONTROL_AE_PRIORITY_MODE_OFF,
+                                   ANDROID_CONTROL_AE_PRIORITY_MODE_SENSOR_SENSITIVITY_PRIORITY});
+    }
     std::vector<uint8_t> af_modes = {ANDROID_CONTROL_AF_MODE_OFF};
     if (focus.autofocus) af_modes.push_back(ANDROID_CONTROL_AF_MODE_AUTO);
     if (focus.continuous) {
@@ -185,13 +205,24 @@ void CameraDescription::BuildCharacteristics() {
         af_modes.push_back(ANDROID_CONTROL_AF_MODE_CONTINUOUS_PICTURE);
     }
     m.Set(ANDROID_CONTROL_AF_AVAILABLE_MODES, af_modes);
-    m.Set(ANDROID_CONTROL_AVAILABLE_EFFECTS, std::vector<uint8_t>{ANDROID_CONTROL_EFFECT_MODE_OFF});
+    const auto offered = [](const auto& modes, const std::vector<int32_t>& values, uint8_t always) {
+        std::vector<uint8_t> result = {always};
+        for (const auto& [mode, value] : modes) {
+            if (mode != always && std::find(values.begin(), values.end(), value) != values.end()) {
+                result.push_back(mode);
+            }
+        }
+        return result;
+    };
+    m.Set(ANDROID_CONTROL_AVAILABLE_EFFECTS,
+          offered(kEffectModes, image.color_effects, ANDROID_CONTROL_EFFECT_MODE_OFF));
     m.Set(ANDROID_CONTROL_AVAILABLE_MODES, std::vector<uint8_t>{ANDROID_CONTROL_MODE_AUTO});
     m.Set(ANDROID_CONTROL_AVAILABLE_SCENE_MODES,
           std::vector<uint8_t>{ANDROID_CONTROL_SCENE_MODE_DISABLED});
     m.Set(ANDROID_CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES,
           std::vector<uint8_t>{ANDROID_CONTROL_VIDEO_STABILIZATION_MODE_OFF});
-    m.Set(ANDROID_CONTROL_AWB_AVAILABLE_MODES, std::vector<uint8_t>{ANDROID_CONTROL_AWB_MODE_AUTO});
+    m.Set(ANDROID_CONTROL_AWB_AVAILABLE_MODES,
+          offered(kAwbModes, image.white_balance_presets, ANDROID_CONTROL_AWB_MODE_AUTO));
     m.SetU8(ANDROID_CONTROL_AWB_LOCK_AVAILABLE, ANDROID_CONTROL_AWB_LOCK_AVAILABLE_TRUE);
     m.Set(ANDROID_CONTROL_MAX_REGIONS, std::vector<int32_t>{0, 0, 0});
     m.Set(ANDROID_CONTROL_ZOOM_RATIO_RANGE, std::vector<float>{1.0f, max_zoom_});
@@ -247,8 +278,13 @@ void CameraDescription::BuildCharacteristics() {
           std::vector<int32_t>{0, kMaxProcessedStreams, kMaxStallingStreams});
     m.SetI32(ANDROID_REQUEST_PARTIAL_RESULT_COUNT, 1);
     m.SetU8(ANDROID_REQUEST_PIPELINE_MAX_DEPTH, kPipelineMaxDepth);
-    m.Set(ANDROID_REQUEST_AVAILABLE_REQUEST_KEYS, kRequestKeys);
-    std::vector<int32_t> result_keys = kRequestKeys;
+    std::vector<int32_t> request_keys = kRequestKeys;
+    if (!candidate_.image.sensitivities.empty()) {
+        request_keys.push_back(ANDROID_CONTROL_AE_PRIORITY_MODE);
+        request_keys.push_back(ANDROID_SENSOR_SENSITIVITY);
+    }
+    m.Set(ANDROID_REQUEST_AVAILABLE_REQUEST_KEYS, request_keys);
+    std::vector<int32_t> result_keys = request_keys;
     result_keys.insert(result_keys.end(), kResultOnlyKeys.begin(), kResultOnlyKeys.end());
     m.Set(ANDROID_REQUEST_AVAILABLE_RESULT_KEYS, result_keys);
 

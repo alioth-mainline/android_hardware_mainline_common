@@ -46,6 +46,7 @@ struct CameraCandidate {
     int rotation = 0;
     // Of the sensor, or of the capture node without a media controller.
     FocusControls focus;
+    ImageControls image;
     // See Properties::prefer_rgb / advertise_rgb.
     bool prefer_rgb = false;
     bool advertise_rgb = false;

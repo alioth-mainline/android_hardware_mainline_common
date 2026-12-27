@@ -68,6 +68,9 @@ class V4l2VideoDevice : public VideoDevice {
     bool HasControl(uint32_t id) override;
     std::optional<int32_t> GetControl(uint32_t id) override;
     bool SetControl(uint32_t id, int32_t value) override;
+    std::vector<ControlMenuItem> GetControlMenu(uint32_t id) override {
+        return GetV4l2ControlMenu(fd_.get(), id);
+    }
     std::optional<ControlRange> GetControlRange(uint32_t id) override {
         return GetV4l2ControlRange(fd_.get(), id);
     }

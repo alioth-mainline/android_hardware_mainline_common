@@ -103,6 +103,38 @@ std::vector<uint8_t> U8s(const Metadata& m, uint32_t tag) {
     return std::vector<uint8_t>(entry->data.u8, entry->data.u8 + entry->count);
 }
 
+TEST(CameraDescriptionTest, PictureControls) {
+    CameraCandidate candidate = Webcam();
+    auto has_key = [](const Metadata& m, int32_t key) {
+        const auto keys = m.GetI32s(ANDROID_REQUEST_AVAILABLE_REQUEST_KEYS);
+        return std::find(keys.begin(), keys.end(), key) != keys.end();
+    };
+    auto plain = CameraDescription::Create(candidate);
+    ASSERT_NE(plain, nullptr);
+    EXPECT_EQ(plain->characteristics().GetI32s(ANDROID_CONTROL_AE_COMPENSATION_RANGE),
+              (std::vector<int32_t>{0, 0}));
+    EXPECT_FALSE(has_key(plain->characteristics(), ANDROID_SENSOR_SENSITIVITY));
+
+    candidate.image.exposure_step = 500;
+    for (int32_t step = -4; step <= 4; ++step) candidate.image.exposure_bias[step] = step + 4;
+    candidate.image.white_balance_presets = {V4L2_WHITE_BALANCE_AUTO, V4L2_WHITE_BALANCE_DAYLIGHT};
+    candidate.image.color_effects = {V4L2_COLORFX_NONE, V4L2_COLORFX_SEPIA};
+    candidate.image.sensitivities = {{100, 0}, {400, 1}};
+    auto description = CameraDescription::Create(candidate);
+    ASSERT_NE(description, nullptr);
+    const Metadata& m = description->characteristics();
+    EXPECT_EQ(m.GetI32s(ANDROID_CONTROL_AE_COMPENSATION_RANGE), (std::vector<int32_t>{-4, 4}));
+    EXPECT_EQ(U8s(m, ANDROID_CONTROL_AWB_AVAILABLE_MODES),
+              (std::vector<uint8_t>{ANDROID_CONTROL_AWB_MODE_AUTO,
+                                    ANDROID_CONTROL_AWB_MODE_DAYLIGHT}));
+    EXPECT_EQ(U8s(m, ANDROID_CONTROL_AVAILABLE_EFFECTS),
+              (std::vector<uint8_t>{ANDROID_CONTROL_EFFECT_MODE_OFF,
+                                    ANDROID_CONTROL_EFFECT_MODE_SEPIA}));
+    EXPECT_EQ(m.GetI32s(ANDROID_SENSOR_INFO_SENSITIVITY_RANGE), (std::vector<int32_t>{100, 400}));
+    EXPECT_TRUE(has_key(m, ANDROID_SENSOR_SENSITIVITY));
+    EXPECT_TRUE(has_key(m, ANDROID_CONTROL_AE_PRIORITY_MODE));
+}
+
 TEST(CameraDescriptionTest, Autofocus) {
     CameraCandidate candidate = Webcam(true, Facing::kBack, 90);
     candidate.focus = {.autofocus = true, .continuous = true};
