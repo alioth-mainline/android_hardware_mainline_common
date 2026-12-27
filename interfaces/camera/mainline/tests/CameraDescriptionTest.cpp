@@ -103,6 +103,19 @@ std::vector<uint8_t> U8s(const Metadata& m, uint32_t tag) {
     return std::vector<uint8_t>(entry->data.u8, entry->data.u8 + entry->count);
 }
 
+TEST(CameraDescriptionTest, Lens) {
+    CameraCandidate candidate = Webcam();
+    candidate.properties.focal_length = 3.97f;
+    candidate.properties.aperture = 2.65f;
+    candidate.properties.sensor_width = 4.8f;
+    auto description = CameraDescription::Create(candidate);
+    ASSERT_NE(description, nullptr);
+    const Metadata& m = description->characteristics();
+    EXPECT_EQ(m.GetFloat(ANDROID_LENS_INFO_AVAILABLE_FOCAL_LENGTHS), 3.97f);
+    EXPECT_EQ(m.GetFloat(ANDROID_LENS_INFO_AVAILABLE_APERTURES), 2.65f);
+    EXPECT_EQ(m.GetFloat(ANDROID_SENSOR_INFO_PHYSICAL_SIZE), 4.8f);
+}
+
 TEST(CameraDescriptionTest, PictureControls) {
     CameraCandidate candidate = Webcam();
     auto has_key = [](const Metadata& m, int32_t key) {

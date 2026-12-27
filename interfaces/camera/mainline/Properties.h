@@ -82,6 +82,11 @@ struct Properties {
         // Black level of a raw Bayer sensor, in its bit depth (e.g. 64 of
         // 1023 at 10 bit) for the software ISP.
         std::optional<int> black_level;
+        // Optics, which V4L2 does not describe: focal length and sensor width
+        // in mm, and the f-number.
+        std::optional<float> focal_length;
+        std::optional<float> aperture;
+        std::optional<float> sensor_width;
         // Of a sensor behind a media controller: name of the video node's
         // entity ("fimc.0.capture") to capture from, when it can be reached.
         std::optional<std::string> capture_entity;
