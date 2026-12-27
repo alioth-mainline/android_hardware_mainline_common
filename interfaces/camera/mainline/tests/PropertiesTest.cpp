@@ -74,6 +74,19 @@ TEST_F(DevicePropertiesTest, CaptureEntity) {
     EXPECT_FALSE(Load({"b"}).capture_format.has_value());
 }
 
+TEST_F(DevicePropertiesTest, Lens) {
+    values_["vendor.camera.device.a.focal_length"] = "3.97";
+    values_["vendor.camera.device.a.aperture"] = "2.65";
+    values_["vendor.camera.device.a.sensor_width"] = "4.6";
+    EXPECT_EQ(Load({"a"}).focal_length, 3.97f);
+    EXPECT_EQ(Load({"a"}).aperture, 2.65f);
+    EXPECT_EQ(Load({"a"}).sensor_width, 4.6f);
+    for (const std::string value : {"0", "-1", "f/2", "nan"}) {
+        values_["vendor.camera.device.b.aperture"] = value;
+        EXPECT_FALSE(Load({"b"}).aperture.has_value()) << value;
+    }
+}
+
 TEST_F(DevicePropertiesTest, EmptySelectorIgnored) {
     values_["vendor.camera.device..internal"] = "true";
     EXPECT_FALSE(Load({""}).internal.has_value());

@@ -148,12 +148,14 @@ void CameraDescription::BuildCharacteristics() {
     int32_t min_rate = INT32_MAX;
     for (const auto& range : fps_ranges_) min_rate = std::min(min_rate, range[0]);
 
-    const float physical_width = kNominalSensorWidthMm;
-    const float physical_height = kNominalSensorWidthMm * static_cast<float>(array.height) /
-                                  static_cast<float>(array.width);
-    focal_length_ =
-            physical_width / (2.0f * std::tan(kNominalHorizontalFovDegrees / 2.0f * M_PI / 180.0f));
-    aperture_ = kNominalAperture;
+    const auto& properties = candidate_.properties;
+    const float physical_width = properties.sensor_width.value_or(kNominalSensorWidthMm);
+    const float physical_height =
+            physical_width * static_cast<float>(array.height) / static_cast<float>(array.width);
+    focal_length_ = properties.focal_length.value_or(
+            physical_width /
+            (2.0f * std::tan(kNominalHorizontalFovDegrees / 2.0f * M_PI / 180.0f)));
+    aperture_ = properties.aperture.value_or(kNominalAperture);
 
     Metadata& m = characteristics_;
     const FocusControls& focus = candidate_.focus;

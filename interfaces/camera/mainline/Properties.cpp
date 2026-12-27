@@ -14,6 +14,7 @@
 
 #include <android-base/logging.h>
 #include <android-base/parsebool.h>
+#include <android-base/parsedouble.h>
 #include <android-base/parseint.h>
 #include <android-base/properties.h>
 #include <android-base/strings.h>
@@ -55,6 +56,12 @@ std::optional<int> ParseBlackLevel(const std::string& value) {
     int level;
     if (!::android::base::ParseInt(value, &level, 0, 65535)) return std::nullopt;
     return level;
+}
+
+std::optional<float> ParsePositiveFloat(const std::string& value) {
+    float result;
+    if (!::android::base::ParseFloat(value, &result) || !(result > 0)) return std::nullopt;
+    return result;
 }
 
 std::optional<std::vector<std::string>> ParseLedNames(const std::string& value) {
@@ -146,6 +153,9 @@ Properties::DeviceProperties Properties::LoadDeviceProperties(
         Merge(&merged.advertise_rgb, prefix, "advertise_rgb", get, ParseOptionalBool);
         Merge(&merged.flash_led, prefix, "flash_led", get, ParseLedNames);
         Merge(&merged.black_level, prefix, "black_level", get, ParseBlackLevel);
+        Merge(&merged.focal_length, prefix, "focal_length", get, ParsePositiveFloat);
+        Merge(&merged.aperture, prefix, "aperture", get, ParsePositiveFloat);
+        Merge(&merged.sensor_width, prefix, "sensor_width", get, ParsePositiveFloat);
         Merge(&merged.capture_entity, prefix, "capture_entity", get, ParseString);
         Merge(&merged.capture_format, prefix, "capture_format", get, ParseFourcc);
     }

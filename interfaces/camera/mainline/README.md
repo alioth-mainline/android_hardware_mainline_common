@@ -243,7 +243,8 @@ Everything is derived from what the capture node offers:
 * V4L2 does not describe optics. Focal length, aperture and physical sensor
   size are nominal values of a typical webcam (3.6 mm wide sensor, 70 degree
   horizontal field of view, f/2.0); they only affect field of view
-  calculations in apps.
+  calculations in apps. The per-device `focal_length`, `aperture` and
+  `sensor_width` properties replace them.
 * `SENSOR_ORIENTATION` is 0 for external cameras (see above for internal
   ones).
 * With `advertise_rgb`, every output size is also offered as `RGBA_8888`.
@@ -416,6 +417,8 @@ adb logcat -s MainlineCamera_Discovery
 | `prefer_rgb` | bool | Overrides the global `prefer_rgb`. |
 | `advertise_rgb` | bool | Overrides the global `advertise_rgb`. |
 | `black_level` | int | Black level of a raw Bayer sensor in its bit depth (e.g. `64` of 1023 at 10 bit), for the software ISP. |
+| `focal_length`, `sensor_width` | float | Focal length of the lens and width of the sensor, in mm. |
+| `aperture` | float | F-number of the lens. |
 | `capture_entity` | string | Video node of a sensor behind a media controller, by its entity name (e.g. `fimc.0.capture`), when several can be reached. |
 | `capture_format` | string | Four character code of a pixel format (e.g. `YU12`) the sensor's video node converts YUV / RGB data to, saving the conversion on the CPU. |
 | `flash_led` | string | The camera's flash LEDs: comma separated LED class device names (`white:flash,yellow:flash`), or `none`. Setting it on any camera turns off the automatic assignment. |
