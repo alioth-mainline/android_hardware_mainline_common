@@ -16,6 +16,7 @@
 #include <aidl/android/hardware/camera/device/BnCameraDeviceCallback.h>
 #include <aidl/android/hardware/camera/device/CameraBlob.h>
 #include <aidl/android/hardware/camera/device/CameraBlobId.h>
+#include <aidl/android/hardware/camera/metadata/RequestAvailableDynamicRangeProfilesMap.h>
 #include <aidl/android/hardware/graphics/common/BufferUsage.h>
 #include <fmq/AidlMessageQueue.h>
 #include <gtest/gtest.h>
@@ -32,6 +33,7 @@ namespace aidl::android::hardware::camera::mainline {
 namespace {
 
 using ::aidl::android::hardware::camera::common::Status;
+using ::aidl::android::hardware::camera::metadata::RequestAvailableDynamicRangeProfilesMap;
 using ::aidl::android::hardware::common::fmq::MQDescriptor;
 using ::aidl::android::hardware::common::fmq::SynchronizedReadWrite;
 using ::aidl::android::hardware::graphics::common::BufferUsage;
@@ -176,6 +178,8 @@ Stream MakeStream(int id, int width, int height, PixelFormat format,
     stream.rotation = device::StreamRotation::ROTATION_0;
     stream.groupId = -1;
     stream.colorSpace = -1;
+    stream.dynamicRangeProfile = RequestAvailableDynamicRangeProfilesMap::
+            ANDROID_REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES_MAP_STANDARD;
     return stream;
 }
 
