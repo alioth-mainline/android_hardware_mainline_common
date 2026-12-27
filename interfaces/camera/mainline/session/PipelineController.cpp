@@ -36,8 +36,10 @@ Result<std::unique_ptr<PipelineController>> PipelineController::Open(
     if (!media.ok()) return media.error();
     auto sensor = open.subdev(pipeline->sensor_subdev);
     if (!sensor.ok()) return sensor.error();
-    return std::unique_ptr<PipelineController>(new PipelineController(
+    std::unique_ptr<PipelineController> controller(new PipelineController(
             std::move(pipeline), open, std::move(*media), std::move(*sensor)));
+    if (auto result = controller->EnableLinks(); !result.ok()) return result.error();
+    return controller;
 }
 
 PipelineController::PipelineController(std::shared_ptr<const MediaPipeline> pipeline,

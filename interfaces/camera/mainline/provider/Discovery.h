@@ -89,7 +89,7 @@ std::vector<CameraCandidate> ProbeMediaDevice(const Properties& properties, Medi
 // Selectors of a sensor behind a media controller, most specific first:
 //   sensor entity "ov5675_2-0036"
 //   sensor model  "ov5675"
-std::vector<std::string> MediaSelectors(const MediaPipeline& pipeline);
+std::vector<std::string> MediaSelectors(const std::string& sensor_entity);
 
 // Builds a camera from an opened capture node, or returns nullopt (and logs
 // why) when the node is not usable as a camera. `hwdb` may be null.

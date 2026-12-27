@@ -66,6 +66,10 @@ std::optional<std::vector<std::string>> ParseLedNames(const std::string& value) 
     return names;
 }
 
+std::optional<std::string> ParseString(const std::string& value) {
+    return value;
+}
+
 // Sets `field` from the property `key` of the selector at `prefix` with
 // `parse`, unless a more specific selector already set it.
 template <typename T>
@@ -135,6 +139,7 @@ Properties::DeviceProperties Properties::LoadDeviceProperties(
         Merge(&merged.advertise_rgb, prefix, "advertise_rgb", get, ParseOptionalBool);
         Merge(&merged.flash_led, prefix, "flash_led", get, ParseLedNames);
         Merge(&merged.black_level, prefix, "black_level", get, ParseBlackLevel);
+        Merge(&merged.capture_entity, prefix, "capture_entity", get, ParseString);
     }
     return merged;
 }

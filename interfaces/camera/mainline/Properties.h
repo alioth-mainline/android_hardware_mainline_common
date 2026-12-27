@@ -82,6 +82,9 @@ struct Properties {
         // Black level of a raw Bayer sensor, in its bit depth (e.g. 64 of
         // 1023 at 10 bit) for the software ISP.
         std::optional<int> black_level;
+        // Of a sensor behind a media controller: name of the video node's
+        // entity ("fimc.0.capture") to capture from, when it can be reached.
+        std::optional<std::string> capture_entity;
     };
 
     static Properties Load();

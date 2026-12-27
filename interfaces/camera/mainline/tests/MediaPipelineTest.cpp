@@ -300,6 +300,66 @@ TEST_F(CamssGraph, DisablesCompetingLinks) {
               changes.end());
 }
 
+// Like Samsung FIMC: every sensor reaches every video node, and each has its
+// own by default.
+class SharedNodesGraph : public ::testing::Test {
+  protected:
+    void SetUp() override {
+        for (int i = 0; i < 2; ++i) {
+            const std::string n = std::to_string(i);
+            const std::string subdev = "/dev/v4l-subdev" + n;
+            sensors_[i] = graph_.AddEntity("Sensor" + n, MEDIA_ENT_F_CAM_SENSOR, subdev, 0, 1);
+            videos_[i] =
+                    graph_.AddEntity("capture" + n, MEDIA_ENT_F_IO_V4L, "/dev/video" + n, 1, 0);
+            graph_.SubDevice(subdev).codes[0] = {MEDIA_BUS_FMT_YUYV8_2X8};
+            graph_.SubDevice(subdev).sizes[{0, MEDIA_BUS_FMT_YUYV8_2X8}] = {{640, 480, {{1, 30}}}};
+            graph_.SetVideoFormats("/dev/video" + n, MEDIA_BUS_FMT_YUYV8_2X8,
+                                   {Pixel(V4L2_PIX_FMT_YUYV)});
+        }
+        for (int s = 0; s < 2; ++s) {
+            for (int v = 0; v < 2; ++v) {
+                links_[s][v] = graph_.AddLink(sensors_[s], 0, videos_[v], 0, s == v ? kEnabled : 0);
+            }
+        }
+    }
+
+    std::vector<MediaCamera> Discover(const std::string& capture_entity) {
+        auto open = graph_.Openers();
+        auto media = open.media("/dev/media0");
+        return DiscoverMediaCameras(media->get(), open, /*software_isp=*/false,
+                                    /*mbus_jpeg=*/true,
+                                    [&](const std::string&) { return capture_entity; });
+    }
+
+    FakeMediaGraph graph_;
+    uint32_t sensors_[2], videos_[2], links_[2][2];
+};
+
+TEST_F(SharedNodesGraph, EnabledLinksByDefault) {
+    const auto cameras = Discover("");
+    ASSERT_EQ(cameras.size(), 2u);
+    EXPECT_EQ(cameras[0].pipeline->video_node, "/dev/video0");
+    EXPECT_EQ(cameras[1].pipeline->video_node, "/dev/video1");
+}
+
+TEST_F(SharedNodesGraph, UnknownCaptureEntityIsIgnored) {
+    const auto cameras = Discover("missing");
+    ASSERT_EQ(cameras.size(), 2u);
+    EXPECT_EQ(cameras[1].pipeline->video_node, "/dev/video1");
+}
+
+TEST_F(SharedNodesGraph, OpeningSwitchesTheSharedNode) {
+    const auto cameras = Discover("capture0");
+    ASSERT_EQ(cameras.size(), 2u);
+    EXPECT_EQ(cameras[0].pipeline->video_node, "/dev/video0");
+    EXPECT_EQ(cameras[1].pipeline->video_node, "/dev/video0");
+
+    using Changes = std::vector<std::pair<uint32_t, bool>>;
+    auto open = graph_.Openers();
+    ASSERT_TRUE(PipelineController::Open(cameras[1].pipeline, open).ok());
+    EXPECT_EQ(graph_.link_changes(), (Changes{{links_[0][0], false}, {links_[1][0], true}}));
+}
+
 // A YUV mode, and a larger JPEG one that is a still capture.
 class JpegStillSensor : public ::testing::Test {
   protected:
