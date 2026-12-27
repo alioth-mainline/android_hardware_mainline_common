@@ -12,8 +12,10 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <utility>
 
 #include <android-base/logging.h>
+#include <android-base/scopeguard.h>
 
 #include "convert/FormatConverter.h"
 #include "device/CameraDescription.h"
@@ -37,10 +39,18 @@ constexpr int kMaxStaleFrames = 30;
 // first one after streaming starts.
 constexpr std::chrono::milliseconds kMinFrameTimeout{1500};
 
+constexpr std::chrono::milliseconds kStillTimeout{3000};
+
 int64_t Now(clockid_t clock) {
     timespec ts;
     clock_gettime(clock, &ts);
     return static_cast<int64_t>(ts.tv_sec) * 1'000'000'000LL + ts.tv_nsec;
+}
+
+int64_t BoottimeTimestamp(const CapturedFrame& frame) {
+    const int64_t now = Now(CLOCK_BOOTTIME);
+    // V4L2 uses CLOCK_MONOTONIC, Android CLOCK_BOOTTIME.
+    return frame.timestamp_ns > 0 ? frame.timestamp_ns + (now - Now(CLOCK_MONOTONIC)) : now;
 }
 
 bool SameInterval(const Fraction& a, const Fraction& b) {
@@ -71,6 +81,7 @@ void CaptureStream::Configure(const CaptureMode& mode) {
     mode_ = mode;
     frame_size_ = mode.size;
     format_.reset();
+    reset_controls_ = true;
     interval_ = {};
     raw_ = IsIspPixelFormat(mode.fourcc);
 }
@@ -91,6 +102,8 @@ Result<void> CaptureStream::Prepare(const RequestSettings& settings) {
                                              static_cast<uint32_t>(frame_size_.height));
             if (!format.ok()) return format.error();
             format_ = *format;
+        }
+        if (std::exchange(reset_controls_, false)) {
             controls_.Reset();
             focus_.Reset();
         }
@@ -114,15 +127,48 @@ Result<void> CaptureStream::Prepare(const RequestSettings& settings) {
     }
 
     controls_.SetConstantFrameRate(settings.fps_range[0] == settings.fps_range[1]);
+    ApplyControls(settings);
+    isp_3a_.SetLocks(settings.ae_lock, settings.awb_lock);
+    focus_.Apply(settings.af_mode, settings.af_trigger);
+    return {};
+}
+
+void CaptureStream::ApplyControls(const RequestSettings& settings) {
     controls_.SetAeLock(settings.ae_lock);
     controls_.SetAwbLock(settings.awb_lock);
     controls_.SetExposureCompensation(settings.exposure_compensation);
     controls_.SetAwbMode(settings.awb_mode);
     controls_.SetEffectMode(settings.effect_mode);
     controls_.SetSensitivity(settings.sensitivity);
-    isp_3a_.SetLocks(settings.ae_lock, settings.awb_lock);
-    focus_.Apply(settings.af_mode, settings.af_trigger);
-    return {};
+}
+
+Result<int64_t> CaptureStream::CaptureStill(const RequestSettings& settings, Size size,
+                                            I420Image* image, std::vector<uint8_t>* jpeg) {
+    Stop();
+    format_.reset();
+    if (pipeline_ == nullptr) return Error(EINVAL) << "no still capture without a pipeline";
+
+    if (auto arriving = pipeline_->Configure(V4L2_PIX_FMT_JPEG, size); !arriving.ok()) {
+        return arriving.error();
+    }
+    const auto format = device_->SetFormat(V4L2_PIX_FMT_JPEG, static_cast<uint32_t>(size.width),
+                                           static_cast<uint32_t>(size.height));
+    if (!format.ok()) return format.error();
+    ApplyControls(settings);
+
+    const auto stop = ::android::base::make_scope_guard([this] { Stop(); });
+    if (auto started = device_->StartStreaming(1); !started.ok()) return started.error();
+    const auto frame = device_->DequeueFrame(kStillTimeout);
+    if (!frame.ok()) return frame.error();
+    if (frame->error || frame->planes.empty() || !ConvertToI420(*format, *frame, image)) {
+        return Error(EIO) << device_->Info().name << ": unusable still";
+    }
+    const auto& plane = frame->planes[0];
+    jpeg->assign(plane.data, plane.data + plane.bytes_used);
+    frame_size_ = size;
+    LOG(INFO) << device_->Info().name << ": still " << size.width << "x" << size.height << ", "
+              << jpeg->size() << " bytes";
+    return BoottimeTimestamp(*frame);
 }
 
 Result<int64_t> CaptureStream::Capture(I420Image* image, int64_t not_before_ns, bool keep) {
@@ -153,11 +199,7 @@ Result<int64_t> CaptureStream::Capture(I420Image* image, int64_t not_before_ns, 
                                : raw_ ? isp_.Process(*format_, *frame, isp_3a_.params(), image)
                                       : ConvertToI420(*format_, *frame, image);
         if (raw_ && converted) isp_3a_.Update(isp_.stats());
-        int64_t timestamp = Now(CLOCK_BOOTTIME);
-        if (frame->timestamp_ns > 0) {
-            // V4L2 uses CLOCK_MONOTONIC, Android CLOCK_BOOTTIME.
-            timestamp = frame->timestamp_ns + (timestamp - Now(CLOCK_MONOTONIC));
-        }
+        const int64_t timestamp = BoottimeTimestamp(*frame);
 
         if (kept) {
             focus_.Update();

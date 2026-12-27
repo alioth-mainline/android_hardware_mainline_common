@@ -97,6 +97,35 @@ TEST(CameraDescriptionTest, InternalCharacteristics) {
     EXPECT_EQ(back->characteristics().GetU8(ANDROID_LENS_FACING), ANDROID_LENS_FACING_BACK);
 }
 
+TEST(CameraDescriptionTest, StillSize) {
+    auto candidate = Webcam(true);
+    candidate.properties.still_size = Size{3264, 2448};
+    auto without = CameraDescription::Create(candidate);
+    ASSERT_NE(without, nullptr);
+    EXPECT_FALSE(without->still_size().has_value());
+
+    auto pipeline = std::make_shared<MediaPipeline>();
+    pipeline->still_sizes = {{3264, 2448, {}}};
+    candidate.pipeline = pipeline;
+    auto description = CameraDescription::Create(candidate);
+    ASSERT_NE(description, nullptr);
+    EXPECT_EQ(description->still_size(), (Size{3264, 2448}));
+    EXPECT_GT(description->jpeg_max_size(), without->jpeg_max_size());
+    EXPECT_EQ(description->active_array(), (Size{1920, 1080}));
+
+    std::string why;
+    const auto preview = MakeStream(0, 640, 480, PixelFormat::YCBCR_420_888);
+    const auto mode = description->PlanStreams(
+            Config({preview, MakeStream(1, 3264, 2448, PixelFormat::BLOB, Dataspace::JFIF)}), &why);
+    ASSERT_TRUE(mode.has_value()) << why;
+    EXPECT_EQ(mode->size, description->PlanStreams(Config({preview}), &why)->size);
+    EXPECT_FALSE(
+            description
+                    ->PlanStreams(Config({MakeStream(0, 3264, 2448, PixelFormat::YCBCR_420_888)}),
+                                  &why)
+                    .has_value());
+}
+
 std::vector<uint8_t> U8s(const Metadata& m, uint32_t tag) {
     const auto entry = m.Find(tag);
     if (!entry.has_value()) return {};

@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "device/StreamPlanner.h"
+
 namespace aidl::android::hardware::camera::mainline {
 
 // Direction an internal camera faces.
@@ -93,6 +95,10 @@ struct Properties {
         // Of a sensor behind a media controller: four character code of a
         // pixel format ("YU12") its video node converts to.
         std::optional<uint32_t> capture_format;
+        // Of a sensor behind a media controller whose JPEG mode is a still
+        // capture (mbus_jpeg false): size to offer for JPEG outputs taken with
+        // it, which interrupts the preview.
+        std::optional<Size> still_size;
     };
 
     static Properties Load();

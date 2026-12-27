@@ -56,6 +56,12 @@ class CaptureStream {
     ::android::base::Result<int64_t> Capture(I420Image* image, int64_t not_before_ns = 0,
                                              bool keep = false);
 
+    // Takes a JPEG of `size` with the sensor's still capture into `jpeg`,
+    // decoded into `image` as well, and returns its timestamp like Capture().
+    // Stops streaming; the next Prepare() starts again.
+    ::android::base::Result<int64_t> CaptureStill(const RequestSettings& settings, Size size,
+                                                  I420Image* image, std::vector<uint8_t>* jpeg);
+
     // The frame Capture() kept, until ReleaseKept(); nullptr when it was
     // converted.
     const DmabufImage* kept() const { return kept_.has_value() ? &*kept_ : nullptr; }
@@ -72,6 +78,7 @@ class CaptureStream {
     Size size() const { return frame_size_; }
 
   private:
+    void ApplyControls(const RequestSettings& settings);
     bool Keep(const CapturedFrame& frame);
 
     std::unique_ptr<VideoDevice> device_;
@@ -87,6 +94,8 @@ class CaptureStream {
     Size frame_size_;
     CaptureMode mode_;
     std::optional<CaptureFormat> format_;
+    // Set by Configure(). A still keeps the locks and the focus.
+    bool reset_controls_ = true;
     Fraction interval_;
     std::optional<DmabufImage> kept_;
     CapturedFrame kept_frame_;

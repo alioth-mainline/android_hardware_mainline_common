@@ -14,7 +14,8 @@ Everything `INITIAL_IMPLEMENTATION.md` asks for is implemented.
 | VTS (`VtsAidlHalCameraProvider_TargetTest`) | passes on `virtio_arm64only`, also with `prefer_rgb` and `advertise_rgb` |
 | Media controller sensors, software ISP, facing / rotation from firmware | `msm8953-xiaomi-vince` (`mi8953_a` device tree; ov5675 behind CAMSS): preview, still capture, video |
 | Media controller sensor format discovery (active Bayer order selected; other Bayer orders filtered) | Tested live on nabu; verified running |
-| `mbus_jpeg=false` (`i9100_mainline`, rear sensor behind FIMC) | not verified: written after Aperture photo mode got no frames from the JPEG still capture mode; needs a rebuild and a retest |
+| `mbus_jpeg=false` (`i9100_mainline`, rear sensor behind FIMC) | photo mode at 800x600 |
+| `still_size=3264x2448` (`i9100_mainline`, rear sensor) | photos, a second photo and recording afterwards; a zoomed photo is not |
 | `capture_format=YU12` (`i9100_mainline`, FIMC converts the sensors' YUV422) | preview, still capture, video |
 | Flash and torch | `i9100_mainline`, rear camera |
 | Camera hwdb (`70-cameras.hwdb`, installed by the device tree) | not verified: tests pushed only the APEX. It covers few devices, mostly x86 laptops, so it is low priority |
@@ -82,8 +83,9 @@ Quality, mostly for the phones (CAMSS + software ISP):
    (software ISP: its AE target).
 6. Flash: real flash current through the LED flash class strobe
    (`flash_brightness`, `flash_timeout`, `flash_strobe`) timed to the
-   capture frame; auto flash decided from the ISP's exposure and gain rather
-   than preview brightness.
+   capture frame, or fired by the sensor's own ISP during its still capture;
+   auto flash decided from the ISP's exposure and gain rather than preview
+   brightness.
 7. Media pipelines: list only the scaled sizes the driver accepts. Now every
    smaller standard size of the sensor's aspect ratio is listed, and one the
    driver refuses is scaled from the full frame on the CPU.

@@ -16,6 +16,7 @@
 #include <aidl/android/hardware/graphics/common/BufferUsage.h>
 #include <android-base/logging.h>
 #include <android-base/properties.h>
+#include <android-base/scopeguard.h>
 #include <android/sync.h>
 #include <system/camera_metadata.h>
 
@@ -451,7 +452,23 @@ void CameraDeviceSession::Process(PendingRequest& request, uint8_t pipeline_dept
                                   [](const OutputBuffer& output) {
                                       return output.stream.format == PixelFormat::YCBCR_420_888;
                                   });
+    const bool still_sized = std::any_of(
+            request.outputs.begin(), request.outputs.end(), [this](const OutputBuffer& output) {
+                return output.stream.format == PixelFormat::BLOB &&
+                       output.stream.size == description_->still_size();
+            });
+    const bool still = still_sized && !parsed.black;
+    const auto shrink = ::android::base::make_scope_guard([this, still_sized] {
+        if (!still_sized) return;
+        frame_ = {};
+        still_ = {};
+        jpeg_workspace_ = {};
+    });
     const ::android::base::Result<int64_t> captured = [&]() -> ::android::base::Result<int64_t> {
+        if (still) {
+            if (scaler_ != nullptr) scaler_->Release();
+            return capture_.CaptureStill(parsed, *description_->still_size(), &frame_, &still_);
+        }
         if (auto prepared = capture_.Prepare(parsed); !prepared.ok()) return prepared.error();
         return capture_.Capture(&frame_, flash.not_before_ns, keep);
     }();
@@ -571,7 +588,8 @@ bool CameraDeviceSession::WriteOutput(OutputBuffer& output, const Rect& region,
             const Size bytes = {output.stream.buffer_size, 1};
             if (auto destination = buffers_->Lock(output.handle, bytes)) {
                 ok = WriteJpeg(frame_, region, size, settings, jpeg_context_, destination->data,
-                               static_cast<size_t>(output.stream.buffer_size), &jpeg_workspace_);
+                               static_cast<size_t>(output.stream.buffer_size), &jpeg_workspace_,
+                               still_.empty() ? nullptr : &still_);
                 buffers_->Unlock(output.handle);
             }
             break;
