@@ -51,12 +51,13 @@ bool SameInterval(const Fraction& a, const Fraction& b) {
 
 CaptureStream::CaptureStream(std::unique_ptr<VideoDevice> device,
                              std::unique_ptr<PipelineController> pipeline,
-                             std::optional<int> black_level)
+                             std::optional<int> black_level, const FocusControls& focus)
     : device_(std::move(device)),
       pipeline_(std::move(pipeline)),
-      sensor_(pipeline_ != nullptr ? pipeline_->sensor()
+      sensor_(pipeline_ != nullptr ? pipeline_->controls()
                                    : static_cast<ControlDevice*>(device_.get())),
       controls_(sensor_),
+      focus_(sensor_, focus),
       isp_(black_level),
       isp_3a_(sensor_) {}
 
@@ -90,6 +91,7 @@ Result<void> CaptureStream::Prepare(const RequestSettings& settings) {
             if (!format.ok()) return format.error();
             format_ = *format;
             controls_.Reset();
+            focus_.Reset();
         }
         // Behind a media controller the sensor sets the pace.
         auto applied = pipeline_ != nullptr ? pipeline_->SetFrameInterval(target)
@@ -114,6 +116,7 @@ Result<void> CaptureStream::Prepare(const RequestSettings& settings) {
     controls_.SetAeLock(settings.ae_lock);
     controls_.SetAwbLock(settings.awb_lock);
     isp_3a_.SetLocks(settings.ae_lock, settings.awb_lock);
+    focus_.Apply(settings.af_mode, settings.af_trigger);
     return {};
 }
 
@@ -152,7 +155,10 @@ Result<int64_t> CaptureStream::Capture(I420Image* image, int64_t not_before_ns) 
             if (queued.error().code().value() == ENODEV) return queued.error();
             LOG(WARNING) << queued.error().message();
         }
-        if (converted) return timestamp;
+        if (converted) {
+            focus_.Update();
+            return timestamp;
+        }
     }
     return Error(EIO) << device_->Info().name << ": no usable frame";
 }

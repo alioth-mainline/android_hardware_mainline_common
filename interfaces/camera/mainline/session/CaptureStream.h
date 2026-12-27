@@ -15,6 +15,7 @@
 #include "isp/Isp3A.h"
 #include "isp/SoftIsp.h"
 #include "session/DeviceControls.h"
+#include "session/FocusControl.h"
 #include "session/PipelineController.h"
 #include "session/RequestSettings.h"
 #include "v4l2/VideoDevice.h"
@@ -31,7 +32,7 @@ class CaptureStream {
     // `black_level` (see SoftIsp).
     CaptureStream(std::unique_ptr<VideoDevice> device,
                   std::unique_ptr<PipelineController> pipeline = nullptr,
-                  std::optional<int> black_level = std::nullopt);
+                  std::optional<int> black_level = std::nullopt, const FocusControls& focus = {});
     ~CaptureStream();
 
     // Sets the capture mode for the next frames. Stops streaming; the next
@@ -51,6 +52,9 @@ class CaptureStream {
 
     void Stop();
 
+    // ANDROID_CONTROL_AF_STATE and whether the lens is moving.
+    const FocusControl& focus() const { return focus_; }
+
     // Size of the captured frames.
     Size size() const { return frame_size_; }
 
@@ -59,6 +63,7 @@ class CaptureStream {
     std::unique_ptr<PipelineController> pipeline_;
     ControlDevice* const sensor_;
     DeviceControls controls_;
+    FocusControl focus_;
     // For raw Bayer capture modes.
     SoftIsp isp_;
     Isp3A isp_3a_;

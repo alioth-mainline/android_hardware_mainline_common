@@ -44,6 +44,8 @@ struct CameraCandidate {
     bool facing_known = false;
     // ANDROID_SENSOR_ORIENTATION.
     int rotation = 0;
+    // Of the sensor, or of the capture node without a media controller.
+    FocusControls focus;
     // See Properties::prefer_rgb / advertise_rgb.
     bool prefer_rgb = false;
     bool advertise_rgb = false;

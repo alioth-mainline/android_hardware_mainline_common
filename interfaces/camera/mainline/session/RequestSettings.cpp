@@ -47,6 +47,10 @@ RequestSettings ParseSettings(const Metadata& settings, const CameraDescription&
     parsed.still_capture = settings.GetU8(ANDROID_CONTROL_CAPTURE_INTENT) ==
                            ANDROID_CONTROL_CAPTURE_INTENT_STILL_CAPTURE;
 
+    parsed.af_mode = settings.GetU8(ANDROID_CONTROL_AF_MODE).value_or(ANDROID_CONTROL_AF_MODE_OFF);
+    parsed.af_trigger =
+            settings.GetU8(ANDROID_CONTROL_AF_TRIGGER).value_or(ANDROID_CONTROL_AF_TRIGGER_IDLE);
+
     const auto pattern = settings.GetI32(ANDROID_SENSOR_TEST_PATTERN_MODE);
     parsed.black = pattern == ANDROID_SENSOR_TEST_PATTERN_MODE_SOLID_COLOR ||
                    pattern == ANDROID_SENSOR_TEST_PATTERN_MODE_BLACK;

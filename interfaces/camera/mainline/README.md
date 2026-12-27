@@ -75,9 +75,11 @@ The feature XMLs claim what the device has, not what the HAL can do. Without
 `include_all_permission_xmls`, the product installs the ones matching its
 cameras itself. With it, a device that lacks a claimed facing makes CameraX
 based apps (such as Aperture) wait about 5 s on a cold start, and crash if
-switched to video before they are ready. No XML claims autofocus or a capability level above `LIMITED`,
-as the HAL does not provide them. AOSP has no feature XML for a flash alone
-(`android.hardware.camera.flash-autofocus` claims autofocus as well).
+switched to video before they are ready. No XML claims autofocus or a
+capability level above `LIMITED`. AOSP has no feature XML for a flash alone,
+and the quick settings torch tile needs the flash feature: a product whose
+camera has both autofocus and a flash installs
+`android.hardware.camera.flash-autofocus` itself.
 
 Example:
 
@@ -128,8 +130,9 @@ When it opens, the session enables the path's links (disabling other links
 into the same sink pads). Before streaming, it sets the formats from the
 sensor through every stage: each stage's sink gets what the previous stage
 sends, its source the same (or the converted code). The sensor sets the frame
-interval and carries the camera controls (AE / AWB lock, firmware orientation
-and rotation).
+interval and carries firmware orientation and rotation. Other camera controls
+go to the sensor or, where it lacks them, to the first later stage that has
+them.
 Sensors of one media device share its stages, so the framework is told
 (resource cost) that only one of them can be open at a time.
 
@@ -232,7 +235,8 @@ Everything is derived from what the capture node offers:
 * AE target fps ranges: a fixed range for every frame rate the device offers,
   plus a variable one from 15 fps up.
 * Digital zoom up to 4x, center crop only.
-* Fixed focus, no manual sensor or post processing controls.
+* Fixed focus unless the sensor can focus on demand (see
+  [Autofocus](#autofocus)); no manual sensor or post processing controls.
 * With a flash (see [Flash and torch](#flash-and-torch)): `FLASH_INFO_AVAILABLE`,
   the AE modes `ON_AUTO_FLASH` and `ON_ALWAYS_FLASH`, and torch strength
   levels when the LEDs have more than one.
@@ -269,8 +273,8 @@ own thread:
 * AE and AWB locks use `V4L2_CID_3A_LOCK`, or freeze the automatic exposure /
   white balance by switching to manual mode with the current value. Power
   line frequency (antibanding) is set to automatic where the device offers it.
-  AE and AWB report converged (or locked); there is no precapture metering
-  or focus control. Cameras with a flash run a short precapture sequence, see
+  AE and AWB report converged (or locked); there is no precapture metering.
+  Cameras with a flash run a short precapture sequence, see
   below.
 * The `BLACK` and `SOLID_COLOR` test patterns output black frames, JPEGs
   included (camera privacy mode); `SOLID_COLOR` ignores the requested color.
@@ -278,6 +282,16 @@ own thread:
   `CLOCK_BOOTTIME`.
 * A device that disappears while streaming ends the session with
   `ERROR_DEVICE`.
+
+### Autofocus
+
+For a sensor (or plain capture node) with `V4L2_CID_AUTO_FOCUS_START`,
+`_STOP` and `_STATUS`, the camera advertises `AF_MODE_AUTO`, and with
+`V4L2_CID_FOCUS_AUTO` also the continuous modes. A trigger in `AUTO` runs one
+scan; in a continuous mode it only locks the focus.
+
+Continuous focus can not be observed, so it is always reported as
+`PASSIVE_FOCUSED`.
 
 ## Software ISP
 
