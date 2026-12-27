@@ -309,8 +309,9 @@ std::vector<uint32_t> PixelFormatsForMbusCode(uint32_t code) {
     }
 }
 
-std::vector<MediaCamera> DiscoverMediaCameras(MediaDevice* media, const DeviceOpeners& open,
-                                              bool software_isp, bool mbus_jpeg) {
+std::vector<MediaCamera> DiscoverMediaCameras(
+        MediaDevice* media, const DeviceOpeners& open, bool software_isp, bool mbus_jpeg,
+        const std::function<std::string(const std::string&)>& capture_entity) {
     const MediaTopology& topology = media->Topology();
     std::vector<MediaCamera> cameras;
     VideoFormatCache cache(open);
@@ -344,6 +345,8 @@ std::vector<MediaCamera> DiscoverMediaCameras(MediaDevice* media, const DeviceOp
             }
         }
 
+        const std::string wanted = capture_entity ? capture_entity(sensor.name) : "";
+
         // The best path delivering processed (or, with `raw`, raw) formats.
         auto pick = [&](bool raw) {
             std::shared_ptr<MediaPipeline> best;
@@ -363,11 +366,11 @@ std::vector<MediaCamera> DiscoverMediaCameras(MediaDevice* media, const DeviceOp
                 if (formats.empty()) continue;
                 ++usable;
 
-                // Most formats, then the shortest path, then the one closest
-                // to being set up already.
-                const auto score = [](const MediaPipeline& p, size_t count) {
-                    return std::make_tuple(count, -static_cast<int64_t>(p.hops.size()),
-                                           EnabledLinks(p));
+                // The wanted video node, then most formats, then the shortest
+                // path, then the one closest to being set up already.
+                const auto score = [&wanted](const MediaPipeline& p, size_t count) {
+                    return std::make_tuple(p.hops.back().sink_entity == wanted, count,
+                                           -static_cast<int64_t>(p.hops.size()), EnabledLinks(p));
                 };
                 if (best == nullptr ||
                     score(*pipeline, formats.size()) > score(*best, camera.formats.size())) {
@@ -394,6 +397,9 @@ std::vector<MediaCamera> DiscoverMediaCameras(MediaDevice* media, const DeviceOp
                                              : "raw Bayer only, software ISP disabled")
                       << ", skipped";
         } else {
+            if (!wanted.empty() && best->hops.back().sink_entity != wanted) {
+                LOG(WARNING) << what << ": no usable path to \"" << wanted << "\"";
+            }
             LOG(INFO) << what << ": captured from " << best->video_node << " through "
                       << best->hops.size() - 1 << " stage(s)";
             best->flash_subdevs = LinkedFlashes(topology, sensor.id);

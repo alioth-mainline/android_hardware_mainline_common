@@ -79,14 +79,14 @@ std::shared_ptr<CameraDeviceSession> CameraDeviceSession::Create(
         return nullptr;
     };
 
-    auto device = open.video(description->candidate().info.path);
-    if (!device.ok()) return failed(device.error());
     std::unique_ptr<PipelineController> pipeline;
     if (description->candidate().pipeline != nullptr) {
         auto controller = PipelineController::Open(description->candidate().pipeline, open);
         if (!controller.ok()) return failed(controller.error());
         pipeline = std::move(*controller);
     }
+    auto device = open.video(description->candidate().info.path);
+    if (!device.ok()) return failed(device.error());
 
     auto session = ::ndk::SharedRefBase::make<CameraDeviceSession>(
             std::move(name), std::move(description), std::move(callback), std::move(*device),

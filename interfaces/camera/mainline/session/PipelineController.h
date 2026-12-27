@@ -21,6 +21,8 @@ namespace aidl::android::hardware::camera::mainline {
 // sensor's controls.
 class PipelineController {
   public:
+    // Enables the links too: cameras may share a video node, and opening it
+    // can power the sensor it is linked to.
     static ::android::base::Result<std::unique_ptr<PipelineController>> Open(
             std::shared_ptr<const MediaPipeline> pipeline, const DeviceOpeners& open);
 

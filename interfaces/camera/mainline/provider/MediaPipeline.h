@@ -8,6 +8,7 @@
 #include <sys/types.h>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -75,9 +76,12 @@ struct MediaCamera {
 // back with an empty `pipeline`. With `software_isp`, raw Bayer only sensors
 // get a pipeline delivering raw formats the software ISP reads, when no path
 // processes their data. Without `mbus_jpeg`, JPEG_1X8 is not offered.
-std::vector<MediaCamera> DiscoverMediaCameras(MediaDevice* media, const DeviceOpeners& open,
-                                              bool software_isp = false,
-                                              bool mbus_jpeg = true);
+// `capture_entity` names the video node entity to prefer for a sensor entity,
+// empty for none.
+std::vector<MediaCamera> DiscoverMediaCameras(
+        MediaDevice* media, const DeviceOpeners& open, bool software_isp = false,
+        bool mbus_jpeg = true,
+        const std::function<std::string(const std::string&)>& capture_entity = nullptr);
 
 // The pixel formats a media bus code can be captured as, ordered by
 // preference; empty when unknown.

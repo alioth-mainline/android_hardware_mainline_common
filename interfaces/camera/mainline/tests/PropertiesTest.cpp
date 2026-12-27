@@ -61,6 +61,12 @@ TEST_F(DevicePropertiesTest, FlashLed) {
     EXPECT_FALSE(Load({"d"}).flash_led.has_value());
 }
 
+TEST_F(DevicePropertiesTest, CaptureEntity) {
+    values_["vendor.camera.device.a.capture_entity"] = "fimc.0.capture";
+    EXPECT_EQ(Load({"a"}).capture_entity, "fimc.0.capture");
+    EXPECT_FALSE(Load({"b"}).capture_entity.has_value());
+}
+
 TEST_F(DevicePropertiesTest, EmptySelectorIgnored) {
     values_["vendor.camera.device..internal"] = "true";
     EXPECT_FALSE(Load({""}).internal.has_value());

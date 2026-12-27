@@ -79,7 +79,8 @@ Build modules: `android.hardware.camera.provider-service.mainline` (binary),
   abstract classes, opened through `DeviceOpeners` (or `OpenFlashLed()`), so
   that it can be unit tested with `FakeVideoDevice` and `FakeMediaGraph`.
 * Media pipelines: discovery must not change the graph (no link setup, no
-  formats); only `PipelineController` does, when a session starts streaming.
+  formats); only `PipelineController` does: links when a session opens, before the
+  video node, formats when it starts streaming.
 * `ClassifyPixelFormat()` returns `kProcessed` only for formats the converter
   handles. Adding a format there means handling it in the converter too.
   Likewise `GetBayerFormat()` lists only what `UnpackBayerRow()` reads.

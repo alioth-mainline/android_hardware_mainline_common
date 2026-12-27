@@ -109,17 +109,19 @@ format is tried first. If it is a Bayer format, the other Bayer orders are
 ignored so the wrong color filter order is not exposed; remaining non-Bayer
 codes are kept, so paths that use another format (for example JPEG still
 capture) stay visible. The path with the most formats wins, then the shortest,
-then the one with the most links enabled already.
+then the one with the most links enabled already; a path to the sensor's
+`capture_entity` comes before all of them.
 Sensors with raw Bayer data only (e.g. behind Qualcomm CAMSS), and no
 converting stage, are captured raw from a path without one, in a format the
 [software ISP](#software-isp) reads (8, 10 or 12 bit, MIPI packed or not).
 With `software_isp` off they are logged and skipped.
 
-Before streaming, the session enables the path's links (disabling other links
-into the same sink pads), and sets the formats from the sensor through every
-stage: each stage's sink gets what the previous stage sends, its source the
-same (or the converted code). The sensor sets the frame interval and carries
-the camera controls (AE / AWB lock, firmware orientation and rotation).
+When it opens, the session enables the path's links (disabling other links
+into the same sink pads). Before streaming, it sets the formats from the
+sensor through every stage: each stage's sink gets what the previous stage
+sends, its source the same (or the converted code). The sensor sets the frame
+interval and carries the camera controls (AE / AWB lock, firmware orientation
+and rotation).
 Sensors of one media device share its stages, so the framework is told
 (resource cost) that only one of them can be open at a time.
 
@@ -386,6 +388,7 @@ adb logcat -s MainlineCamera_Discovery
 | `prefer_rgb` | bool | Overrides the global `prefer_rgb`. |
 | `advertise_rgb` | bool | Overrides the global `advertise_rgb`. |
 | `black_level` | int | Black level of a raw Bayer sensor in its bit depth (e.g. `64` of 1023 at 10 bit), for the software ISP. |
+| `capture_entity` | string | Video node of a sensor behind a media controller, by its entity name (e.g. `fimc.0.capture`), when several can be reached. |
 | `flash_led` | string | The camera's flash LEDs: comma separated LED class device names (`white:flash,yellow:flash`), or `none`. Setting it on any camera turns off the automatic assignment. |
 
 Example: `setprop vendor.camera.device.usb:046d:082d.internal true`
