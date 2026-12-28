@@ -787,11 +787,26 @@ void StreamMainline::ResetPcms(bool drain) {
     }
     if (retry) RetireFailedPcms();
     if (!any_ok) {
-        if (!OnNullPath()) return ::android::INVALID_OPERATION;
-        // ALSA may have accepted a prefix. Consume the burst once, without
-        // replaying that prefix, applying gain twice or repeating other sinks.
-        null_device_.Transfer(nullptr, frame_count, frame_size_bytes_, false);
-        latency = null_device_.LatencyMs(buffer_size_frames_);
+        // Reopen the PCM device(s) once before giving up: returning an error to
+        // StreamCommonImpl permanently transitions the AIDL stream to ERROR.
+        LOG(WARNING) << Tag() << "TransferOutput: all writes failed, reopening PCM device(s)";
+        ClosePcms();
+        if (OpenPcms()) {
+            for (auto& open : pcms_) {
+                if (open.processor != nullptr) continue;
+                write(open, buffer);
+            }
+        }
+        if (!any_ok) {
+            if (!OnNullPath()) {
+                ClosePcms();
+                return ::android::INVALID_OPERATION;
+            }
+            // ALSA may have accepted a prefix. Consume the burst once, without
+            // replaying that prefix, applying gain twice or repeating other sinks.
+            null_device_.Transfer(nullptr, frame_count, frame_size_bytes_, false);
+            latency = null_device_.LatencyMs(buffer_size_frames_);
+        }
     }
     *latency_ms = latency;
     return ::android::OK;
