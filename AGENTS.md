@@ -44,11 +44,16 @@ different for that component.
 ### Commit subject prefix for this repository
 
 The `git-commit-style` skill says to take the prefix from the directory's
-agent instructions. For this repository:
+agent instructions. From now on, omit the `<repository short name>: `
+part of the subject in `hardware/mainline/*` repositories. For this
+repository:
 
 ```
-mainline/common: <path>: <imperative summary>
+<path>: <imperative summary>
 ```
+
+Older commits in this repository still begin with `mainline/common:`.
+A device-tree repository still uses its own repository short name.
 
 `<path>` is the shortest path that still unambiguously identifies the
 component -- trim leading directories that add no disambiguation. For example

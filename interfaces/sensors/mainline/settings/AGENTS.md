@@ -2,7 +2,7 @@
 
 > Part of the mainline Sensors HAL: read `../AGENTS.md` first, then
 > `README.md` here and `../backends/virtual/README.md`. Commit subjects use
-> the HAL's prefix, `mainline/common: intf/sensors/mainline: `.
+> the HAL's prefix, `intf/sensors/mainline: `.
 
 ## Layout
 

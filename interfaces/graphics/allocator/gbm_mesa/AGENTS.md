@@ -84,6 +84,6 @@ stack, look at:
 
 ## Commit Conventions
 
-Commit subject prefix: `mainline/common: intf/graphics/allocator/gbm_mesa: `.
+Commit subject prefix: `intf/graphics/allocator/gbm_mesa: `.
 See the `git-commit-style` skill (+ root `AGENTS.md` for the subject prefix)
 for the rest of the message format.

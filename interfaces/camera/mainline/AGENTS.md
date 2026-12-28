@@ -21,7 +21,7 @@ devices running a mainline Linux kernel, backed by V4L2. One process
 It ships in the vendor APEX `com.android.hardware.camera.provider.mainline`
 (manifest name `com.android.hardware.camera.provider`, do not change it).
 
-Commit subject prefix: `mainline/common: intf/camera/mainline: ...`.
+Commit subject prefix: `intf/camera/mainline: ...`.
 
 ## Map of the code
 

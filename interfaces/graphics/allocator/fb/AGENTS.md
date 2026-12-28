@@ -106,6 +106,6 @@ composer stack, look at:
 
 ## Commit Conventions
 
-Commit subject prefix: `mainline/common: interfaces/graphics/allocator/fb: `.
+Commit subject prefix: `interfaces/graphics/allocator/fb: `.
 See the `git-commit-style` skill (+ root `AGENTS.md` for the subject prefix)
 for the rest of the message format.

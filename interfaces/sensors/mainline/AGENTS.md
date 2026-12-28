@@ -74,7 +74,7 @@ Build modules: `android.hardware.sensors-service.mainline` (binary),
   `#define LOG_TAG "MainlineSensors..."` before the includes in `.cpp` files.
   See the `code-style` skill for general style, error
   handling, and formatting rules.
-* Commit subject prefix: `mainline/common: interfaces/sensors/mainline: `.
+* Commit subject prefix: `interfaces/sensors/mainline: `.
   See the `git-commit-style` skill (+ root `AGENTS.md` for the subject prefix)
   for the rest of the message format.
 

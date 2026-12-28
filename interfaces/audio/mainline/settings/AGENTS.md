@@ -2,7 +2,7 @@
 
 > Part of the mainline audio HAL: read `../AGENTS.md` first, then
 > `README.md` here. Commit subjects use the HAL's prefix,
-> `mainline/common: intf/audio/mainline: `.
+> `intf/audio/mainline: `.
 
 ## Layout
 
