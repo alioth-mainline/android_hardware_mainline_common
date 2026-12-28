@@ -23,7 +23,7 @@ commit when you change any of that.
   starts and stops the stock names with audioserver, and the HAL must restart
   with it, because it keeps the state of the dead client (see the comment in
   the `.rc`). Do not rename them back.
-* Commit subject prefix: `interfaces/audio/mainline: `.
+* Commit subject prefix: `intf/audio/mainline: `.
   See the `git-commit-style` skill (+ root `AGENTS.md` for the subject prefix)
   for the rest of the message format.
 * Keep `README.md` (properties table, device model) in sync with the code.

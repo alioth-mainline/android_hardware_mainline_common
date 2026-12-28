@@ -100,6 +100,6 @@ When you need to check how the framework talks to this Composer HAL, look at:
 
 ## Commit Conventions
 
-Commit subject prefix: `interfaces/graphics/composer/drmfb: `.
+Commit subject prefix: `intf/graphics/composer/drmfb: `.
 See the `git-commit-style` skill (+ root `AGENTS.md` for the subject prefix)
 for the rest of the message format.

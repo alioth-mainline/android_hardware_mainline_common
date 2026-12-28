@@ -72,6 +72,6 @@ Also supports: `drv260x`, `da7280`, and other drivers exposing EV_FF with FF_RUM
 
 ## Commit Conventions
 
-Commit subject prefix: `interfaces/vibrator/mainline: `.
+Commit subject prefix: `intf/vibrator/mainline: `.
 See the `git-commit-style` skill (+ root `AGENTS.md` for the subject prefix)
 for the rest of the message format.

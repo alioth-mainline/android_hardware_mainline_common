@@ -18,7 +18,7 @@ the two.
   `...-legacy` as the `implementing-generic-hals` skill would have it:
   `audioserver.rc` and the VTS restart tests only know the stock name. Do not
   rename it back.
-* Commit subject prefix: `interfaces/audio/effect/legacy: `.
+* Commit subject prefix: `intf/audio/effect/legacy: `.
   See the `git-commit-style` skill (+ root `AGENTS.md` for the subject prefix)
   for the rest of the message format.
 
