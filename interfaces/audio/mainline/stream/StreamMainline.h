@@ -140,7 +140,8 @@ class StreamMainline : public StreamCommonImpl {
     alsa::PcmConfig MakePcmConfig() const;
     // The processor for the endpoint `key`, nullptr when its output plays the
     // stream as it is (or the stream is not a PCM output).
-    std::unique_ptr<dsp::OutputProcessor> MakeProcessor(const std::string& key) const;
+    std::unique_ptr<dsp::OutputProcessor> MakeProcessor(const std::string& key,
+                                                        bool is_speaker) const;
     // Worker thread: picks up changed output configs; closes the devices
     // (for EnsureDevicesReady() to reopen) when a channel count changes.
     void ApplyOutputConfigChanges();
@@ -177,6 +178,7 @@ class StreamMainline : public StreamCommonImpl {
         routing::Endpoint endpoint;
         std::unique_ptr<alsa::Pcm> pcm;
         std::string key;  // Endpoint::Key() of the endpoint opened.
+        bool is_speaker = false;
         std::unique_ptr<dsp::OutputProcessor> processor;
         // Reset on the first successful write, since open alone can succeed
         // repeatedly on a device that cannot transfer.
