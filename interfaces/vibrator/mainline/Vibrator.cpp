@@ -759,7 +759,11 @@ ndk::ScopedAStatus Vibrator::compose(const std::vector<CompositeEffect>& composi
             }
 
             int32_t durationMs = getPrimitiveDurationMs(e.primitive);
-            float amplitude = e.scale > 0.0f ? e.scale * mCurrentAmplitude : 0.0f;
+            // Per IVibrator::compose() AIDL spec, CompositeEffect.scale is an
+            // absolute [0.0, 1.0] intensity and must not be multiplied by
+            // mCurrentAmplitude (which only applies to on()/setAmplitude() and
+            // may be left at 0.01 after a charging fade-out ramp).
+            float amplitude = e.scale;
 
             LOG(VERBOSE) << "compose primitive=" << static_cast<int>(e.primitive)
                          << " duration=" << durationMs << "ms scale=" << e.scale;
