@@ -15,6 +15,33 @@
 
 namespace aidl::android::hardware::audio::core::mainline::routing {
 
+namespace {
+
+void EnableUcmDevice(ucm::UcmManager* ucm, int card, const std::string& ucm_device,
+                     const std::function<void(int card)>& listener) {
+    if (const int err = ucm->EnableDevice(ucm_device); err < 0) {
+        LOG(ERROR) << "Acquire: enabling UCM device \"" << ucm_device << "\" failed (" << err
+                   << "), audio may be inaudible";
+        return;
+    }
+    LOG(INFO) << "Acquire: enabled UCM device \"" << ucm_device << "\" on card " << card;
+    // Only the HDA profile leaves its volumes for a desktop sound server;
+    // other profiles (ASoC boards and phones) set amplifier gains on
+    // purpose. Before the listener, which re-applies the user's mixer
+    // values.
+    if (const ucm::UcmDevice* device = ucm->FindDevice(ucm_device);
+        device != nullptr && device->HasPlayback() && ucm->variables().count("HDA") > 0) {
+        std::vector<std::string> elements;
+        for (const std::string* e : {&device->playback_master_elem, &device->playback_mixer_elem}) {
+            if (!e->empty()) elements.push_back(*e);
+        }
+        alsa::SetPlaybackLevelUnity(card, elements);
+    }
+    if (listener) listener(card);
+}
+
+}  // namespace
+
 RoutingController::RoutingController(std::shared_ptr<DeviceInventory> inventory)
     : inventory_(std::move(inventory)) {}
 
@@ -33,33 +60,17 @@ void RoutingController::Acquire(const Endpoint& endpoint) {
     const int count = ++refcounts_[Key(endpoint)];
     LOG(DEBUG) << __func__ << ": \"" << endpoint.ucm_device << "\" on card " << endpoint.card
                << " refcount " << count;
-    if (count != 1) return;
     ucm::UcmManager* ucm = inventory_->UcmForCard(endpoint.card);
     if (ucm == nullptr) {
-        LOG(WARNING) << __func__ << ": no UCM manager for card " << endpoint.card;
+        if (count == 1) {
+            LOG(WARNING) << __func__ << ": no UCM manager for card " << endpoint.card;
+        }
         return;
     }
-    if (const int err = ucm->EnableDevice(endpoint.ucm_device); err < 0) {
-        LOG(ERROR) << __func__ << ": enabling UCM device \"" << endpoint.ucm_device << "\" failed ("
-                   << err << "), audio may be inaudible";
-    } else {
-        LOG(INFO) << __func__ << ": enabled UCM device \"" << endpoint.ucm_device << "\" on card "
-                  << endpoint.card;
-        // Only the HDA profile leaves its volumes for a desktop sound server;
-        // other profiles (ASoC boards and phones) set amplifier gains on
-        // purpose. Before the listener, which re-applies the user's mixer
-        // values.
-        if (const ucm::UcmDevice* device = ucm->FindDevice(endpoint.ucm_device);
-            device != nullptr && device->HasPlayback() && ucm->variables().count("HDA") > 0) {
-            std::vector<std::string> elements;
-            for (const std::string* e :
-                 {&device->playback_master_elem, &device->playback_mixer_elem}) {
-                if (!e->empty()) elements.push_back(*e);
-            }
-            alsa::SetPlaybackLevelUnity(endpoint.card, elements);
-        }
-        if (device_enabled_listener_) device_enabled_listener_(endpoint.card);
-    }
+    // Re-enable even when count > 1 if a conflicting UCM device previously
+    // switched this device off while another stream still held a reference.
+    if (count != 1 && ucm->IsDeviceEnabled(endpoint.ucm_device)) return;
+    EnableUcmDevice(ucm, endpoint.card, endpoint.ucm_device, device_enabled_listener_);
 }
 
 void RoutingController::Release(const Endpoint& endpoint) {
@@ -83,6 +94,20 @@ void RoutingController::Release(const Endpoint& endpoint) {
     } else {
         LOG(INFO) << __func__ << ": disabled UCM device \"" << endpoint.ucm_device << "\" on card "
                   << endpoint.card;
+    }
+    // Restore any still-acquired conflicting UCM device on the same card
+    // that was switched off when this device was enabled.
+    if (const ucm::UcmDevice* device = ucm->FindDevice(endpoint.ucm_device); device != nullptr) {
+        const std::string card_prefix = std::to_string(endpoint.card) + "/";
+        for (const std::string& conflict : device->conflicting_devices) {
+            const auto cit = refcounts_.find(card_prefix + conflict);
+            if (cit != refcounts_.end() && cit->second > 0 && !ucm->IsDeviceEnabled(conflict)) {
+                LOG(INFO) << __func__ << ": restoring conflicting UCM device \"" << conflict
+                          << "\" on card " << endpoint.card << " (refcount=" << cit->second << ")";
+                EnableUcmDevice(ucm, endpoint.card, conflict, device_enabled_listener_);
+                break;
+            }
+        }
     }
 }
 
