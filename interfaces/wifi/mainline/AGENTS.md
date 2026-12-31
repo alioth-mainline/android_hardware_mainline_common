@@ -6,6 +6,8 @@
 
 Read `README.md` first: it has the properties and the interface combinations.
 
+TODO list is on `TODO_WIFI_HAL.md`.
+
 ## Architecture
 
 The service itself is AOSP's, linked in as `android.hardware.wifi-service-lib`.
