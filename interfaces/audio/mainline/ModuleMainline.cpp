@@ -27,6 +27,7 @@
 namespace aidl::android::hardware::audio::core::mainline {
 
 using ::aidl::android::hardware::audio::common::isBitPositionFlagSet;
+using ::aidl::android::hardware::audio::common::makeBitPositionFlagMask;
 using ::aidl::android::hardware::audio::common::SinkMetadata;
 using ::aidl::android::hardware::audio::common::SourceMetadata;
 using ::aidl::android::media::audio::common::AudioDevice;
@@ -118,7 +119,7 @@ ModuleMainline::ModuleMainline(std::unique_ptr<Configuration>&& config,
       inventory_(std::move(inventory)),
       routing_(std::make_shared<routing::RoutingController>(inventory_)),
       pcm_arbiter_(std::make_shared<routing::PcmArbiter>()),
-      mic_muted_(std::make_shared<std::atomic<bool>>(false)),
+      mic_mute_(std::make_shared<MicMute>()),
       output_configs_(std::make_shared<dsp::OutputConfigs>()),
       fast_output_port_id_(FindFastOutputPort()),
       head_states_(std::make_shared<passthrough::HeadStates>()),
@@ -151,7 +152,7 @@ StreamDeps ModuleMainline::MakeStreamDeps() const {
     return StreamDeps{.inventory = inventory_,
                       .routing = routing_,
                       .pcm_arbiter = pcm_arbiter_,
-                      .mic_muted = mic_muted_,
+                      .mic_mute = mic_mute_,
                       .make_hdmi_control = hdmi_control_factory_,
                       .output_configs = output_configs_,
                       .fast_periods = fast_periods_};
@@ -468,7 +469,7 @@ ndk::ScopedAStatus ModuleMainline::setMasterVolume(float /*in_volume*/) {
 }
 
 ndk::ScopedAStatus ModuleMainline::getMicMute(bool* _aidl_return) {
-    *_aidl_return = mic_muted_->load(std::memory_order_relaxed);
+    *_aidl_return = mic_mute_->IsMuted();
     LOG(DEBUG) << __func__ << ": " << *_aidl_return;
     return ndk::ScopedAStatus::ok();
 }
@@ -476,7 +477,7 @@ ndk::ScopedAStatus ModuleMainline::getMicMute(bool* _aidl_return) {
 ndk::ScopedAStatus ModuleMainline::setMicMute(bool in_mute) {
     // Applied by the input streams: captured data is replaced by silence.
     LOG(INFO) << __func__ << ": " << in_mute;
-    mic_muted_->store(in_mute, std::memory_order_relaxed);
+    mic_mute_->Set(in_mute);
     if (voice_session_) {
         voice_session_->SetMicMute(in_mute);
     }
@@ -677,14 +678,14 @@ ndk::ScopedAStatus ModuleMainline::calculateBufferSizeFrames(const AudioFormatDe
         *buffer_size_frames = *frames;
         return ndk::ScopedAStatus::ok();
     }
-    // Keep 48 kHz 10 ms-aligned normal-mixer buffers (e.g. 20 ms -> 960 frames)
-    // as exact multiples of 480 instead of rounding up to a power of two (1024).
-    // DSP front-ends such as Qualcomm q6asm enforce 480-frame (10 ms) hardware
-    // periods; 1024-frame bursts drift across period boundaries (1024 = 2*480+64)
-    // and trigger periodic AudioFlinger mixer throttling.
-    if (format.type == AudioFormatType::PCM && sample_rate == 48000 && latency_ms >= 20 &&
-        latency_ms % 10 == 0) {
-        *buffer_size_frames = (sample_rate / 1000) * latency_ms;
+    // At 48 kHz a 20 ms burst fits two 480-frame periods. The example HAL
+    // rounds up to 1024, leaving 64 frames across the next period boundary.
+    // Require PRIMARY alone so FAST and direct streams keep their sizing.
+    if (properties_.primary_exact_20ms && format.type == AudioFormatType::PCM &&
+        sample_rate == 48000 && latency_ms == 20 && flags.getTag() == AudioIoFlags::Tag::output &&
+        flags.get<AudioIoFlags::Tag::output>() ==
+                makeBitPositionFlagMask(AudioOutputFlags::PRIMARY)) {
+        *buffer_size_frames = routing::NormalMixerFrames(sample_rate);
         return ndk::ScopedAStatus::ok();
     }
     return Module::calculateBufferSizeFrames(format, flags, latency_ms, sample_rate,

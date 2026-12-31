@@ -94,6 +94,7 @@ routing/                   Android side model.
                            direct streams pre-empt mixed ones.
 stream/
   StreamMainline.*         DriverInterface on top of alsa::Pcm, in/out stream classes.
+  MicMute.h                Mic mute generation shared by the module and capture workers.
   NullDevice.*             Paced discard / silence when there is no hardware.
 passthrough/               HDMI compressed audio passthrough (IEC 61937).
   Format.*                 EncodedFormat, IEC 61937 transport per format (rate,
@@ -141,17 +142,20 @@ We link `libaudioserviceexampleimpl` statically and derive from:
   debug simulation). Extension points we override: `createInputStream`,
   `createOutputStream`, `populateConnectedDevicePort`,
   `onExternalDeviceConnectionChanged`, `getNominalLatencyMs`,
-  `calculateBufferSizeFrames` (encoded formats), plus a few IModule methods
-  (mute/volume, sub-interfaces, `setAudioPortConfig`).
+  `calculateBufferSizeFrames` (encoded formats and normal primary PCM),
+  plus a few IModule methods (mute/volume, sub-interfaces,
+  `setAudioPortConfig`).
 * `StreamCommonImpl` / `StreamIn` / `StreamOut` (worker thread, FMQ state
   machine). We implement `DriverInterface`. Read the state machine comments in
   `hardware/interfaces/audio/aidl/android/hardware/audio/core/StreamDescriptor.aidl`
   before touching `StreamMainline.cpp`; note that a `burst` may arrive in
   STANDBY without a prior `start()`.
-* `Module::createInstance(R_SUBMIX / BLUETOOTH)` for the software modules. Pass
-  a null configuration: `Module` only falls back to the built-in one of its
-  type when `mConfig` is null, and the single argument overload passes an empty
-  configuration, which silently leaves the module with no ports at all.
+* `Module::createInstance(R_SUBMIX / BLUETOOTH)` for the software modules.
+  Pass `nullptr` to use the built-in configuration. The single argument
+  overload passes an empty configuration and leaves the module with no ports.
+  For audio-managed software HFP, start with `internal::getConfiguration()`
+  and add routes only if there are no SCO device ports. Keep the HFP mix
+  ports dynamic: `connectedProfiles` is for simulated connections only.
 * The APEX carries the core HAL only. Setting the `mainline_audio.internal_effects`
   Soong config variable adds the effect service binary and its plug-in
   libraries unmodified, together with their rc and VINTF fragment; their
@@ -270,6 +274,12 @@ We link `libaudioserviceexampleimpl` statically and derive from:
 * A USB input read returning `-ENODEV` starts a two-second silence
   interval. Standby must not authorize reopening that ALSA card number;
   only a fresh route can do that.
+* `Endpoint::CanRetryCapture()` relies on the UCM mic classification
+  before role promotion. USB cards, headset and bus paths can also end
+  up as the attached default mic. Keep the capture retry count across
+  `ClosePcms()` and reopen until a full, nonempty read succeeds. Cancel it
+  on a route change or standby, including the final burst in DRAINING
+  which reaches STANDBY without a `standby()` call.
 * Mix port profiles are the *intersection* (formats, rates, channel count
   range) of the endpoints they are routed to (`IntersectCapabilities`),
   clamped to a channel window per mix port. The augmentation above is what normally keeps the
@@ -317,6 +327,8 @@ We link `libaudioserviceexampleimpl` statically and derive from:
   rounding as `Module::calculateBufferSizeFramesForPcm`), and
   `ModuleMainline::getNominalLatencyMs()` returns `fast_latency_ms` exactly
   for the port that carries the flag. Keep the two in sync.
+  `primary_exact_20ms` applies only to a plain PRIMARY PCM output at 48 kHz
+  and 20 ms. Keep the patch and stream minimums in `calculateBufferSizeFrames()`.
 * High resolution output is split off `primary output` (`HraFilter`,
   `kHraOutputCutoff`): the primary port keeps 8 / 16-bit below 88.2 kHz,
   `hra output` (DIRECT | DIRECT_PCM) gets 24 / 32-bit / float at 88.2 kHz and
@@ -349,8 +361,13 @@ We link `libaudioserviceexampleimpl` statically and derive from:
   jack the kernel switches the one "Mic" device between the internal and the
   jack mic, while Android reports a headset.
 * Master volume / mute are unsupported on purpose (framework does it
-  digitally); mic mute is done by zeroing captured data. The exception is a
-  cellular call: the hostless voice path carries no data through the HAL, so
+  digitally). For mic mute, take a `MicMute` snapshot before the PCM read
+  and check it after the latency query. Silence the whole burst if muted
+  at the start or if the generation changed, even after an unmute.
+  `NullDevice::Silence()` uses `0x80` for unsigned 8-bit PCM and zero for
+  the other supported formats. Keep unpatched unsigned reads on the driver
+  path because the example worker fills disconnected reads with zeros.
+  The hostless cellular voice path carries no data through the HAL, so
   `VoiceSession` applies the call volume to the RX device's UCM playback
   elements and mutes the TX device's capture switches in hardware instead.
   Playback shares those controls, so it writes back the old volumes and

@@ -11,23 +11,11 @@
 #include <vector>
 
 #include <Log.h>
+#include <android-base/properties.h>
 #include <android/binder_manager.h>
 #include <android/binder_process.h>
 #include <core-impl/ChildInterface.h>
-#ifdef MAINLINE_AUDIO_WITH_BLUETOOTH
-#include <aidl/android/media/audio/common/AudioChannelLayout.h>
-#include <aidl/android/media/audio/common/AudioDeviceDescription.h>
-#include <aidl/android/media/audio/common/AudioDeviceType.h>
-#include <aidl/android/media/audio/common/AudioFormatType.h>
-#include <aidl/android/media/audio/common/AudioIoFlags.h>
-#include <aidl/android/media/audio/common/AudioPort.h>
-#include <aidl/android/media/audio/common/AudioPortDeviceExt.h>
-#include <aidl/android/media/audio/common/AudioPortExt.h>
-#include <aidl/android/media/audio/common/AudioPortMixExt.h>
-#include <aidl/android/media/audio/common/AudioProfile.h>
-#include <aidl/android/media/audio/common/PcmType.h>
 #include <core-impl/Configuration.h>
-#endif
 #include <core-impl/Module.h>
 
 #include "MainlineConfig.h"
@@ -35,6 +23,7 @@
 #include "Properties.h"
 #include "alsa/AlsaError.h"
 #include "control/ControlService.h"
+#include "routing/ConfigurationBuilder.h"
 
 using aidl::android::hardware::audio::core::ChildInterface;
 using aidl::android::hardware::audio::core::Module;
@@ -45,6 +34,7 @@ using aidl::android::hardware::audio::core::mainline::control::ControlService;
 using aidl::android::hardware::audio::core::mainline::control::MixerSettings;
 using aidl::android::hardware::audio::core::mainline::control::OutputSettingsStore;
 using aidl::android::hardware::audio::core::mainline::control::SettingsStore;
+using aidl::android::hardware::audio::core::mainline::routing::AddSoftwareHfpPorts;
 
 namespace {
 
@@ -74,109 +64,24 @@ bool RegisterModule(const std::shared_ptr<Module>& module, const std::string& in
 // bluetooth). These have no hardware dependency.
 void RegisterExampleModule(Module::Type type, const std::string& instance,
                            std::vector<ChildInterface<Module>>* keep_alive) {
-    // Passing no configuration at all, rather than an empty one: Module only
-    // falls back to the built-in configuration of its type when it is null.
-    // The single argument createInstance() hands out an empty one instead,
-    // which leaves the module without a single port.
-    std::shared_ptr<Module> module = Module::createInstance(type, nullptr);
+    // Leave the configuration null to select the built-in ports. The single
+    // argument overload would pass an empty configuration and lose them all.
+    std::unique_ptr<Module::Configuration> config;
+#ifdef MAINLINE_AUDIO_WITH_BLUETOOTH
+    if (type == Module::Type::BLUETOOTH &&
+        ::android::base::GetBoolProperty("bluetooth.hfp.software_datapath.enabled", false) &&
+        ::android::base::GetBoolProperty("bluetooth.sco.managed_by_audio", false)) {
+        config = aidl::android::hardware::audio::core::internal::getConfiguration(type);
+        if (config != nullptr) AddSoftwareHfpPorts(*config);
+    }
+#endif
+    std::shared_ptr<Module> module = Module::createInstance(type, std::move(config));
     if (module == nullptr) {
         LOG(ERROR) << "failed to create the " << instance << " module";
         return;
     }
     RegisterModule(module, instance, keep_alive);
 }
-
-#ifdef MAINLINE_AUDIO_WITH_BLUETOOTH
-// Augments the example HAL's Bluetooth configuration (A2DP, Hearing Aid, LE
-// Audio) with Bluetooth SCO/HFP software-datapath device and mix ports.
-// Mainline ALSA has no hardware BT-SCO offload, so HFP voice audio runs over
-// HCI in software (bluetooth.hfp.software_datapath.enabled=true) via
-// ModuleBluetooth -> DevicePortProxy -> HfpSoftwareAudioProvider.
-std::unique_ptr<Module::Configuration> BuildBluetoothConfiguration() {
-    auto config = aidl::android::hardware::audio::core::internal::getConfiguration(
-            Module::Type::BLUETOOTH);
-    if (config == nullptr) return nullptr;
-
-    using aidl::android::hardware::audio::core::AudioRoute;
-    using aidl::android::media::audio::common::AudioChannelLayout;
-    using aidl::android::media::audio::common::AudioDeviceDescription;
-    using aidl::android::media::audio::common::AudioDeviceType;
-    using aidl::android::media::audio::common::AudioFormatType;
-    using aidl::android::media::audio::common::AudioIoFlags;
-    using aidl::android::media::audio::common::AudioPort;
-    using aidl::android::media::audio::common::AudioPortDeviceExt;
-    using aidl::android::media::audio::common::AudioPortExt;
-    using aidl::android::media::audio::common::AudioPortMixExt;
-    using aidl::android::media::audio::common::AudioProfile;
-    using aidl::android::media::audio::common::PcmType;
-
-    // Matches HfpSoftwareAudioProvider: 16-bit mono at 8 kHz (CVSD),
-    // 16 kHz (mSBC WBS), and 32 kHz (LC3-SWB).
-    AudioProfile hfpProfile;
-    hfpProfile.format.type = AudioFormatType::PCM;
-    hfpProfile.format.pcm = PcmType::INT_16_BIT;
-    hfpProfile.channelMasks.push_back(AudioChannelLayout::make<AudioChannelLayout::layoutMask>(
-            AudioChannelLayout::LAYOUT_MONO));
-    hfpProfile.sampleRates = {8000, 16000, 32000};
-    const std::vector<AudioProfile> hfpProfiles = {std::move(hfpProfile)};
-
-    auto makeScoDevicePort = [&](const char* name, AudioDeviceType devType, bool isInput) {
-        AudioPortDeviceExt deviceExt;
-        deviceExt.device.type.type = devType;
-        deviceExt.device.type.connection = AudioDeviceDescription::CONNECTION_BT_SCO;
-
-        AudioPort port;
-        port.id = config->nextPortId++;
-        port.name = name;
-        port.flags = isInput ? AudioIoFlags::make<AudioIoFlags::Tag::input>(0)
-                             : AudioIoFlags::make<AudioIoFlags::Tag::output>(0);
-        port.ext = AudioPortExt::make<AudioPortExt::Tag::device>(std::move(deviceExt));
-        config->ports.push_back(port);
-        config->connectedProfiles[port.id] = hfpProfiles;
-        return port.id;
-    };
-
-    auto makeMixPort = [&](const char* name, bool isInput) {
-        AudioPortMixExt mixExt;
-        mixExt.maxOpenStreamCount = 1;
-        mixExt.maxActiveStreamCount = 1;
-
-        AudioPort port;
-        port.id = config->nextPortId++;
-        port.name = name;
-        port.flags = isInput ? AudioIoFlags::make<AudioIoFlags::Tag::input>(0)
-                             : AudioIoFlags::make<AudioIoFlags::Tag::output>(0);
-        port.ext = AudioPortExt::make<AudioPortExt::Tag::mix>(std::move(mixExt));
-        config->ports.push_back(port);
-        return port.id;
-    };
-
-    auto addRoute = [&](int32_t sourcePortId, int32_t sinkPortId) {
-        AudioRoute route;
-        route.sourcePortIds = {sourcePortId};
-        route.sinkPortId = sinkPortId;
-        config->routes.push_back(std::move(route));
-    };
-
-    const int32_t btScoOut = makeScoDevicePort("BT SCO Out", AudioDeviceType::OUT_DEVICE, false);
-    const int32_t btScoHeadset =
-            makeScoDevicePort("BT SCO Headset", AudioDeviceType::OUT_HEADSET, false);
-    const int32_t btScoCarkit =
-            makeScoDevicePort("BT SCO Car Kit", AudioDeviceType::OUT_CARKIT, false);
-    const int32_t btScoInHeadset =
-            makeScoDevicePort("BT SCO Headset Mic", AudioDeviceType::IN_HEADSET, true);
-
-    const int32_t hfpOutMix = makeMixPort("hfp output", false);
-    const int32_t hfpInMix = makeMixPort("hfp input", true);
-
-    addRoute(hfpOutMix, btScoOut);
-    addRoute(hfpOutMix, btScoHeadset);
-    addRoute(hfpOutMix, btScoCarkit);
-    addRoute(btScoInHeadset, hfpInMix);
-
-    return config;
-}
-#endif
 
 }  // namespace
 
@@ -238,12 +143,7 @@ int main() {
     // Software modules reused from the example HAL.
     RegisterExampleModule(Module::Type::R_SUBMIX, "r_submix", &modules);
 #ifdef MAINLINE_AUDIO_WITH_BLUETOOTH
-    if (auto btConfig = BuildBluetoothConfiguration(); btConfig != nullptr) {
-        RegisterModule(Module::createInstance(Module::Type::BLUETOOTH, std::move(btConfig)),
-                       "bluetooth", &modules);
-    } else {
-        RegisterExampleModule(Module::Type::BLUETOOTH, "bluetooth", &modules);
-    }
+    RegisterExampleModule(Module::Type::BLUETOOTH, "bluetooth", &modules);
 #endif
 
     LOG(INFO) << "Mainline audio HAL ready with " << modules.size() << " module(s)";
