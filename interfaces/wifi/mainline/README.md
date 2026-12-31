@@ -7,6 +7,8 @@ Android can use Wi-Fi without a vendor service, but not a hotspot after which
 Wi-Fi works again: only with a service does it tell the station that the
 hotspot took its interface.
 
+TODO list is on `TODO_WIFI_HAL.md`.
+
 ## Use
 
 In a device tree on `device/mainline/common`, set `TARGET_WIFI_HAL := mainline`.
