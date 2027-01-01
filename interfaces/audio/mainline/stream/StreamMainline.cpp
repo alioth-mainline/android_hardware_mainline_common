@@ -18,7 +18,6 @@
 #include <android-base/properties.h>
 #include <error/Result.h>
 #include <error/expected_utils.h>
-#include <fmq/EventFlag.h>
 
 #include "alsa/AlsaError.h"
 #include "alsa/AlsaFormat.h"
@@ -136,85 +135,8 @@ std::shared_ptr<routing::PcmArbiter::Client> MakeArbiterClient(const StreamDeps&
 
 }  // namespace
 
-// A patch can be reset without a subsequent flush or burst. Wake the reader
-// to retire the old microphone even when the client stops sending commands.
-// Leave command consumption, replies and state transitions to the AIDL worker.
-class StreamMainline::InputWorker final : public StreamInWorker {
-  public:
-    static CreateInstance Creator(StreamMainline* stream) {
-        return [stream](StreamContext* context, DriverInterface* driver) {
-            return new InputWorker(context, driver, stream);
-        };
-    }
-
-    InputWorker(StreamContext* context, DriverInterface* driver, StreamMainline* stream)
-        : StreamInWorker(context, driver), stream_(stream) {}
-
-    void setIsConnected(bool connected) override {
-        UpdateConnection(connected);
-        std::lock_guard guard(stream_->lock_);
-        if (events_ != nullptr && events_->wake(kRouteChanged) != ::android::OK) {
-            LOG(ERROR) << "Failed to wake capture worker for route change";
-        }
-    }
-
-  private:
-    // MessageQueueBase::writeBlocking uses FMQ_NOT_EMPTY (bit 1). Bit 0
-    // belongs to writers waiting for space. No route command enters the FMQ.
-    static constexpr uint32_t kCommandAvailable = 1u << 1;
-    static constexpr uint32_t kRouteChanged = 1u << 2;
-    using EventFlag = ::android::hardware::EventFlag;
-
-    void UpdateConnection(bool connected) {
-        // The example worker bypasses transfer() and writes zeros without a
-        // patch. For unsigned PCM let the driver supply silence even then.
-        StreamInWorker::setIsConnected(connected || stream_->null_device_.silence_byte() != 0);
-    }
-
-    std::string init() override {
-        if (auto error = StreamInWorkerLogic::init(); !error.empty()) return error;
-        UpdateConnection(false);  // The stream can open before its first patch.
-        if (EventFlag::createEventFlag(mContext->getCommandMQ()->getEventFlagWord(), &events_) !=
-            ::android::OK) {
-            return "Cannot wait for capture route changes";
-        }
-        return {};
-    }
-
-    Status cycle() override {
-        Status status = Status::ABORT;
-        for (;;) {
-            stream_->ApplyPendingEndpoints();
-            if (mContext->getCommandMQ()->availableToRead() != 0) {
-                status = StreamInWorkerLogic::cycle();
-                // A burst in DRAINING reaches STANDBY without calling standby().
-                if (mState == StreamDescriptor::State::STANDBY) stream_->input_retry_ = {};
-                break;
-            }
-            uint32_t bits;
-            if (events_->wait(kCommandAvailable | kRouteChanged, &bits, 0, true /*retry*/) !=
-                ::android::OK) {
-                LOG(ERROR) << "Failed to wait for capture commands";
-                break;
-            }
-        }
-        if (status == Status::ABORT) mDriver->shutdown();
-        if (status != Status::CONTINUE) {
-            // Exclude a concurrent Binder wake before onClose unmaps the FMQ.
-            std::lock_guard guard(stream_->lock_);
-            EventFlag::deleteEventFlag(&events_);
-        }
-        return status;
-    }
-
-    StreamMainline* const stream_;
-    EventFlag* events_ = nullptr;
-};
-
 StreamMainline::StreamMainline(StreamContext* context, const Metadata& metadata, StreamDeps deps)
-    : StreamCommonImpl(
-              context, metadata,
-              isInput(metadata) ? InputWorker::Creator(this) : getDefaultOutWorkerCreator()),
+    : StreamCommonImpl(context, metadata),
       deps_(std::move(deps)),
       is_input_(isInput(metadata)),
       frame_size_bytes_(getContext().getFrameSize()),
@@ -312,7 +234,6 @@ ndk::ScopedAStatus StreamMainline::setConnectedDevices(const ConnectedDevices& d
                   << " endpoint(s)";
         for (const auto& e : connected_endpoints_) LOG(INFO) << Tag() << "  " << e.ToString();
     }
-    // Publish the endpoints before the base class notifies the worker.
     return StreamCommonImpl::setConnectedDevices(devices);
 }
 

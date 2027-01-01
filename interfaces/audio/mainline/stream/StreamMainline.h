@@ -100,7 +100,6 @@ class StreamMainline : public StreamCommonImpl {
     ndk::ScopedAStatus setGain(float gain) override;
 
   private:
-    class InputWorker;
     // Resolves AIDL devices to endpoints. Unknown devices are an error.
     std::optional<std::vector<routing::Endpoint>> ResolveEndpoints(const ConnectedDevices& devices);
     // Called at shutdown or after joining the worker.
