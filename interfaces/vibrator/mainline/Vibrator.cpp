@@ -289,12 +289,35 @@ int32_t Vibrator::getPrimitiveDurationMs(CompositePrimitive primitive) const {
     }
 }
 
+bool Vibrator::sleepOrCancel(int32_t durationMs, uint64_t generation) {
+    if (durationMs <= 0) {
+        return !isCancelled(generation);
+    }
+    std::unique_lock lock(mMutex);
+    return !mCv.wait_for(lock, std::chrono::milliseconds(durationMs),
+                         [this, generation] { return mGeneration != generation; });
+}
+
+bool Vibrator::isCancelled(uint64_t generation) const {
+    std::lock_guard lock(mMutex);
+    return mGeneration != generation;
+}
+
 bool Vibrator::uploadEffect(int32_t durationMs, float amplitude) {
+    std::lock_guard devLock(mDeviceMutex);
     if (!mEventFd.ok()) {
         return false;
     }
 
-    stopEffect();
+    if (mLastEffectId >= 0) {
+        struct input_event stop = {};
+        stop.type = EV_FF;
+        stop.code = static_cast<uint16_t>(mLastEffectId);
+        stop.value = 0;
+        (void)write(mEventFd.get(), &stop, sizeof(stop));
+        eraseEffect(mLastEffectId);
+        mLastEffectId = -1;
+    }
 
     uint16_t magnitude = amplitudeToMagnitude(amplitude);
 
@@ -319,7 +342,8 @@ bool Vibrator::uploadEffect(int32_t durationMs, float amplitude) {
 }
 
 bool Vibrator::playEffect(int effectId) {
-    if (!mEventFd.ok()) {
+    std::lock_guard devLock(mDeviceMutex);
+    if (!mEventFd.ok() || effectId < 0) {
         return false;
     }
 
@@ -338,6 +362,7 @@ bool Vibrator::playEffect(int effectId) {
 }
 
 bool Vibrator::stopEffect() {
+    std::lock_guard devLock(mDeviceMutex);
     if (!mEventFd.ok()) {
         return false;
     }
@@ -375,23 +400,28 @@ bool Vibrator::eraseEffect(int effectId) {
 
 void Vibrator::dispatchVibrate(int32_t timeoutMs,
                                const std::shared_ptr<IVibratorCallback>& callback) {
+    uint64_t generation;
     {
         std::lock_guard lock(mMutex);
-        if (mIsVibrating) {
-            return;
-        }
+        generation = ++mGeneration;
         mVibrationCallback = std::shared_ptr<IVibratorCallback>(callback);
         mIsVibrating = true;
     }
+    mCv.notify_all();
 
-    std::thread([timeoutMs, callback, sharedThis = this->ref<Vibrator>()] {
+    std::thread([timeoutMs, generation, callback, sharedThis = this->ref<Vibrator>()] {
         LOG(VERBOSE) << "dispatch thread waiting " << timeoutMs << "ms";
-        usleep(timeoutMs * 1000);
+        if (!sharedThis->sleepOrCancel(timeoutMs, generation)) {
+            return;
+        }
 
         if (sharedThis) {
             std::shared_ptr<IVibratorCallback> vibrationCallback, globalCallback;
             {
                 std::lock_guard lock(sharedThis->mMutex);
+                if (sharedThis->mGeneration != generation) {
+                    return;
+                }
                 globalCallback = std::move(sharedThis->mGlobalVibrationCallback);
                 sharedThis->mIsVibrating = false;
                 sharedThis->mGlobalVibrationCallback = nullptr;
@@ -473,12 +503,14 @@ ndk::ScopedAStatus Vibrator::off() {
     std::shared_ptr<IVibratorCallback> callback, globalCallback;
     {
         std::lock_guard lock(mMutex);
+        ++mGeneration;
         callback = std::move(mVibrationCallback);
         globalCallback = std::move(mGlobalVibrationCallback);
         mIsVibrating = false;
         mVibrationCallback = nullptr;
         mGlobalVibrationCallback = nullptr;
     }
+    mCv.notify_all();
 
     stopEffect();
 
@@ -533,41 +565,59 @@ ndk::ScopedAStatus Vibrator::perform(Effect effect, EffectStrength strength,
     int32_t durationMs = getEffectDurationMs(effect);
     float amplitude = getAmplitudeForStrength(strength);
 
+    uint64_t generation;
     {
         std::lock_guard lock(mMutex);
-        if (mIsVibrating) {
-            *_aidl_return = 0;
-            return ndk::ScopedAStatus::ok();
-        }
+        generation = ++mGeneration;
         mVibrationCallback = std::shared_ptr<IVibratorCallback>(callback);
         mIsVibrating = true;
     }
+    mCv.notify_all();
 
     std::thread([=, sharedThis = this->ref<Vibrator>()] {
+        bool completed = true;
         if (effect == Effect::DOUBLE_CLICK) {
             int32_t singleDuration = durationMs / 3;
             int32_t gapDuration = durationMs - 2 * singleDuration;
 
-            uploadEffect(singleDuration, amplitude);
-            playEffect(mLastEffectId);
-            usleep(singleDuration * 1000);
-            stopEffect();
-            usleep(gapDuration * 1000);
-            uploadEffect(singleDuration, amplitude);
-            playEffect(mLastEffectId);
-            usleep(singleDuration * 1000);
-            stopEffect();
+            if (uploadEffect(singleDuration, amplitude)) {
+                playEffect(mLastEffectId);
+            }
+            completed = sleepOrCancel(singleDuration, generation);
+            if (completed) {
+                stopEffect();
+                completed = sleepOrCancel(gapDuration, generation);
+            }
+            if (completed) {
+                if (uploadEffect(singleDuration, amplitude)) {
+                    playEffect(mLastEffectId);
+                }
+                completed = sleepOrCancel(singleDuration, generation);
+                if (completed) {
+                    stopEffect();
+                }
+            }
         } else {
-            uploadEffect(durationMs, amplitude);
-            playEffect(mLastEffectId);
-            usleep(durationMs * 1000);
-            stopEffect();
+            if (uploadEffect(durationMs, amplitude)) {
+                playEffect(mLastEffectId);
+            }
+            completed = sleepOrCancel(durationMs, generation);
+            if (completed) {
+                stopEffect();
+            }
+        }
+
+        if (!completed) {
+            return;
         }
 
         if (sharedThis) {
             std::shared_ptr<IVibratorCallback> vibrationCallback, globalCallback;
             {
                 std::lock_guard lock(sharedThis->mMutex);
+                if (sharedThis->mGeneration != generation) {
+                    return;
+                }
                 globalCallback = std::move(sharedThis->mGlobalVibrationCallback);
                 sharedThis->mIsVibrating = false;
                 sharedThis->mGlobalVibrationCallback = nullptr;
@@ -746,12 +796,25 @@ ndk::ScopedAStatus Vibrator::compose(const std::vector<CompositeEffect>& composi
         }
     }
 
+    uint64_t generation;
+    {
+        std::lock_guard lock(mMutex);
+        generation = ++mGeneration;
+        mVibrationCallback = std::shared_ptr<IVibratorCallback>(callback);
+        mIsVibrating = true;
+    }
+    mCv.notify_all();
+
     std::thread([=, sharedThis = this->ref<Vibrator>()] {
         LOG(VERBOSE) << "starting compose on thread";
 
         for (const auto& e : composite) {
-            if (e.delayMs > 0) {
-                usleep(e.delayMs * 1000);
+            if (e.delayMs > 0 && !sleepOrCancel(e.delayMs, generation)) {
+                return;
+            }
+
+            if (isCancelled(generation)) {
+                return;
             }
 
             if (e.primitive == CompositePrimitive::NOOP) {
@@ -768,16 +831,43 @@ ndk::ScopedAStatus Vibrator::compose(const std::vector<CompositeEffect>& composi
             LOG(VERBOSE) << "compose primitive=" << static_cast<int>(e.primitive)
                          << " duration=" << durationMs << "ms scale=" << e.scale;
 
-            uploadEffect(durationMs, amplitude);
-            playEffect(mLastEffectId);
-            usleep(durationMs * 1000);
-            stopEffect();
+            if (amplitude > 0.0f && uploadEffect(durationMs, amplitude)) {
+                playEffect(mLastEffectId);
+            }
+            if (!sleepOrCancel(durationMs, generation)) {
+                return;
+            }
+            if (amplitude > 0.0f) {
+                stopEffect();
+            }
         }
 
-        if (callback) {
-            LOG(VERBOSE) << "notifying compose onComplete";
-            if (!callback->onComplete().isOk()) {
-                LOG(ERROR) << "failed to call onComplete";
+        if (sharedThis) {
+            std::shared_ptr<IVibratorCallback> vibrationCallback, globalCallback;
+            {
+                std::lock_guard lock(sharedThis->mMutex);
+                if (sharedThis->mGeneration != generation) {
+                    return;
+                }
+                globalCallback = std::move(sharedThis->mGlobalVibrationCallback);
+                sharedThis->mIsVibrating = false;
+                sharedThis->mGlobalVibrationCallback = nullptr;
+                if (sharedThis->mVibrationCallback == callback) {
+                    vibrationCallback = std::move(sharedThis->mVibrationCallback);
+                    sharedThis->mVibrationCallback = nullptr;
+                }
+            }
+            if (vibrationCallback) {
+                LOG(VERBOSE) << "notifying compose onComplete";
+                if (!vibrationCallback->onComplete().isOk()) {
+                    LOG(ERROR) << "failed to call onComplete";
+                }
+            }
+            if (globalCallback) {
+                LOG(VERBOSE) << "notifying compose global callback onComplete";
+                if (!globalCallback->onComplete().isOk()) {
+                    LOG(ERROR) << "failed to call onComplete";
+                }
             }
         }
     }).detach();

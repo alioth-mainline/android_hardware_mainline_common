@@ -11,6 +11,8 @@
 #include <linux/input.h>
 
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <mutex>
 #include <optional>
@@ -74,11 +76,14 @@ class Vibrator : public BnVibrator {
 
   private:
     mutable std::mutex mMutex;
+    std::condition_variable mCv;
+    uint64_t mGeneration GUARDED_BY(mMutex) = 0;
     bool mIsVibrating GUARDED_BY(mMutex) = false;
     int32_t mCapabilities GUARDED_BY(mMutex) = 0;
     std::shared_ptr<IVibratorCallback> mVibrationCallback GUARDED_BY(mMutex) = nullptr;
     std::shared_ptr<IVibratorCallback> mGlobalVibrationCallback GUARDED_BY(mMutex) = nullptr;
 
+    std::mutex mDeviceMutex;
     ::android::base::unique_fd mEventFd;
     std::string mDevicePath;
     std::string mDeviceName;
@@ -106,6 +111,8 @@ class Vibrator : public BnVibrator {
     bool playEffect(int effectId);
     bool stopEffect();
     bool eraseEffect(int effectId);
+    bool sleepOrCancel(int32_t durationMs, uint64_t generation);
+    bool isCancelled(uint64_t generation) const;
 
     void dispatchVibrate(int32_t timeoutMs, const std::shared_ptr<IVibratorCallback>& callback);
 
